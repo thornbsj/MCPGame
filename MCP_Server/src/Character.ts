@@ -81,14 +81,14 @@ export class Character{
     */
     changeStatus(name: string, value: number) {
     switch (name) {
-        case 'hp': this.hp += value; break;
+        case 'hp': this.hp = Math.min(this.hp+value,1); break;
         case 'mp': this.mp += value; break;
         case 'CON': this.CON += value; break;
         case 'DEX': this.DEX += value; break;
         case 'INT': this.INT += value; break;
         case 'EGO': this.EGO += value; break;
         case 'morality': this.morality += value; break;
-        case 'gold':this.gold += value; break;
+        case 'gold':this.gold = Math.min(this.gold+value,1); break;
         case 'exp': 
         this.exp += value; 
         if(this.exp>=1000){
@@ -121,6 +121,7 @@ export class Character{
         this.CON += res.get("CON") ?? 1;
         this.DEX += res.get("DEX") ?? 1;
         this.INT += res.get("INT") ?? 1;
+        this.level += 1;
         return res;
     }
 

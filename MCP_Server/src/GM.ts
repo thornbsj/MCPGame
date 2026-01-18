@@ -1,13 +1,11 @@
-/*流程：
-logs废弃不用换
-更新状态=>更新logs=>文生图=>将logs给到所有NPC=>buildPrompt(如果有的话)给NPC=>清空logs和buildPrompt=>NPC函数=>是否有Betrayal()=>有的话从logs那一步重新开始，否则就退出*/
 import fs from "fs";
 import { Player } from "./Player";
 import { Skill } from "./Skill";
 import { NPC } from "./NPCs";
 import { potential_enemy,enemy } from "./enemy";
 import { Battle } from "./Battle";
-import { WorldView, WorldViewJson } from "./Worldview";
+import { WorldView, WorldViewJson, GameStage } from "./Worldview";
+import defaultConfig from "./defaultconfig";
 
 export class Game{
     constructor(
@@ -35,10 +33,13 @@ export class Game{
         public logs:string[]=[],
         public text2Img_prompt:string[]=[],
         //public prompt_for_NPCs:string[]=[],
-        public ending_prompt:string = "",
         public summaryLogs:string[]= [],
         public summaryLog_NPC:string[] = [],
-        public built_Prompt_for_NPCs:boolean = false
+        public DiceInfo:string = '',
+        public transition:string = '',
+        public is_END:boolean = false,
+        public last_world_prompt = '',
+        public ending_prompt:string = ''
     ){
     }
 
@@ -59,7 +60,7 @@ export class Game{
             null,""
         )
         this.NPCs = new Map<string,NPC>(),
-        this.current_world="奇点侦测站", //初始化
+        this.current_world=defaultConfig.world_settings[0].world_name??"奇点侦测站", //初始化
         this.worldViews = new Map(),
         this.world_npc_map = new Map<string,string>(),
         this.quests ="",
@@ -67,12 +68,13 @@ export class Game{
         this.logs =[],
         this.text2Img_prompt =[],
         //this.prompt_for_NPCs:string[]=[],
-        this.ending_prompt = "",
         this.summaryLogs = [],
         this.summaryLog_NPC = [],
-        this.built_Prompt_for_NPCs = false
+        this.DiceInfo='',
+        this.is_END = false,
+        this.ending_prompt = ''
     }
-
+    
     toJson():any{
         const NPCs:any[] = []
         this.NPCs.forEach((v,k)=>{
@@ -99,7 +101,10 @@ export class Game{
             logs:[...this.logs],
             text2Img_prompt:[...this.text2Img_prompt],
             summaryLogs:[...this.summaryLogs],
-            summaryLog_NPC:[...this.summaryLog_NPC]
+            summaryLog_NPC:[...this.summaryLog_NPC],
+            is_END:this.is_END,
+            ending_prompt: this.ending_prompt,
+            last_world_prompt: this.last_world_prompt
             //prompt_for_NPCs:[...this.prompt_for_NPCs]
         }
     }
@@ -109,7 +114,7 @@ export class Game{
         this.player.load(data.player);
         this.NPCs.clear();
         data.NPCs.forEach((x:any) => {
-            let npc = new NPC("",1,1,1,1,1,100,100,1,1,null,'','');
+            let npc = new NPC("",1,1,1,1,1,100,100,1,1,null,'','',[]);
             npc.NPC_load(x);
             this.NPCs.set(x.name,npc);
         });
@@ -118,7 +123,15 @@ export class Game{
         let loadedJson: WorldViewJson;
         data.world_infos.forEach((x:string[]) => {
             loadedJson = JSON.parse(x[1]);
-            this.worldViews.set(x[0],WorldView.fromJson(loadedJson));
+            const world_view = WorldView.fromJson(loadedJson)
+            if((world_view.enemy_prompt ?? "").length == 0){
+                defaultConfig.world_settings.forEach(world_setting => {
+                    if(world_setting.world_name == (world_view.name ?? "")){
+                        world_view.enemy_prompt = world_setting.enemy_prompt
+                    }
+                })
+            }
+            this.worldViews.set(x[0],world_view);
         });
         this.world_npc_map.clear();
         data.world_npc_map.forEach((x:string[]) => {
@@ -132,7 +145,8 @@ export class Game{
         });
         this.summaryLogs = data.summaryLogs;
         this.summaryLog_NPC = data.summaryLog_NPC;
-        this.built_Prompt_for_NPCs = false
+        this.is_END = data.is_END ?? false
+        this.ending_prompt = data.ending_prompt ?? ''
     }
 
     save_to_file(filename: string = "autosave.sav"): Promise<void> {
@@ -179,47 +193,36 @@ export class Game{
     }
 
     /**
-     * 世界观管理函数
-     * @param world 世界ID
-     * @param mode 更新模式
-     * @param data 更新数据
+     * 世界观初始化函数
+     * @param world 世界名
+     * @param baseLayer 基础设定
+     * @param stages 阶段
+     * @param isFinal 是否为最后一个阶段
+     * @param transition 转换时的提示词
+     * @param hasSpecial 玩家是否有特殊能力 
+     * @param enemy_prompt 生成敌人的提示词
      */
     add_world_info(
     world: string,
-    mode: "init" | "dynamic",
-    data: string
+    baseLayer: string,
+    stages: Map<number, GameStage>,
+    isFinal: boolean,
+    transition: string,
+    hasSpecial: boolean,
+    enemy_prompt: string
   ): void {
-    // 初始化新世界
-    if (mode === "init") {
-      if (this.worldViews.has(world)) {
-        console.log(`World ${world} 已存在，请使用更新模式`);
-        return;
-      }
-      this.worldViews.set(world, new WorldView(world, data));
-      return;
-    }
-    
-    // 确保世界存在
-    const worldView = this.worldViews.get(world);
-    if (!worldView){
-        console.log(`世界 ${world} 未初始化`);
-        return;
-    }
-    
-    // 添加动态事件
-    if (mode === "dynamic") {
-      worldView.addDynamicEvent(data);
-      return;
-    }
+    this.worldViews.set(world, new WorldView(world,baseLayer,"",stages,1,isFinal,transition,hasSpecial,enemy_prompt));
+    return;
   }
 
-  update_relation(
+    /**
+     * 世界观管理函数
+     * @param world 世界ID
+     * @param data 更新数据
+     */
+   add_world_dynamic_info(
     world: string,
-    factionA: string,
-    factionB: string,
-    attitude: "hostile" | "neutral" | "friendly" | "allied",
-    eventDescription: string,
-    tensionDelta: number = 0
+    data: string
   ): void {
     // 确保世界存在
     const worldView = this.worldViews.get(world);
@@ -228,16 +231,40 @@ export class Game{
         return;
     }
     
-    // 调用世界视图的关系更新方法
-    worldView.updateRelationship(
-      factionA,
-      factionB,
-      attitude,
-      eventDescription,
-      tensionDelta
-    );
+    worldView.addDynamicEvent(data);
+  }
+
+  /** 推进剧情 */
+  advanceToNextStage():string{
+    const worldView = this.worldViews.get(this.current_world);
+    if (!worldView){
+        console.log(`世界 ${this.current_world} 未初始化`);
+        return "";
+    }
     
-    console.log(`[关系更新] ${world}: ${factionA} ↔ ${factionB} 关系变更为 ${attitude}`);
+    let res = worldView.advanceToNextStage();
+    if(worldView.isComplete() && worldView.isFinal){
+        this.quests = ''
+        this.end()
+    }
+    if(worldView.isComplete()){
+        this.quests = ''
+        this.last_world_prompt = worldView.get_base_prompt() + `\n**该世界的过场：**\n${worldView.transition}`
+        this.current_world = defaultConfig.world_map.get(this.current_world) ?? this.current_world
+    }
+
+    this.transition  = res
+    return res
+  }
+
+  getCurrentNPCs():string{
+    const worldView = this.worldViews.get(this.current_world);
+    if (!worldView){
+        console.log(`世界 ${this.current_world} 未初始化`);
+        return "";
+    }
+
+    return worldView.get_potienal_NPC()
   }
   
   /**
@@ -246,14 +273,16 @@ export class Game{
    * @param options 提示词选项
    */
   getWorldPrompt(
-    world: string,
-    options?: { 
-      includeRelationships?: boolean;
-      maxDynamicEvents?: number 
-    }
+    world: string
   ): string | null {
     const worldView = this.worldViews.get(world);
-    return worldView?.toPromptString(options) || null;
+    return worldView?.toPromptString() || null;
+  }
+
+  addSummaryLog(
+    summary:string
+  ): void {
+    this.summaryLogs.push(summary)
   }
 
     /**
@@ -261,15 +290,14 @@ export class Game{
      * @param world:世界
      * @param summary穿越前，主角在这个世界经历的一个提炼摘要
      */
-    change_world(world:string,summary:string){
-        if(!this.worldViews.get(world)){
-            return;
-        }
-        this.summaryLogs.push(summary);
-        this.current_world = world;
-        // 清除NPC
-        this.buildPrompt(`玩家以及他的队友一起来到了${world}`);
-    }
+    // change_world(world:string,summary:string){
+    //     if(!this.worldViews.get(world)){
+    //         return;
+    //     }
+    //     this.summaryLogs.push(summary);
+    //     this.current_world = world;
+    //     this.buildPrompt(`玩家以及他的队友穿越到了${world}`);
+    // }
     /**
      * 增加NPC
      * @name name 名字 由于是纯AI生成，没有ID，现在拿name作为ID(在和背叛的NPC Battle时，重名的NPC也会被算为“叛徒”)。
@@ -292,6 +320,7 @@ export class Game{
         INT: number,
         level:number,
         character_design: string,
+        preset_dialogue: string[],
         skill:string="",
         skill_desc:string = "",
         dependent:string = "",
@@ -300,9 +329,9 @@ export class Game{
         initial_prompt:string=""
     ){
         //检查有没有已经存在的同名NPC
-        let current_npc = this.player.partyMembers.get(name);
+        let current_npc = this.player.partyMembers.has(name);
         if(!current_npc){
-            current_npc = this.NPCs.get(name);
+            current_npc = this.NPCs.has(name);
         }else{
             return;
         }
@@ -311,7 +340,7 @@ export class Game{
         }
         const hp = 30+(5+CON)*level;
         const mp = 10+(3+INT)*level;
-        const npc = new NPC(name,hp,mp,CON,DEX,INT,100,100,level,0,null,"",character_design,false,false,initial_prompt);
+        const npc = new NPC(name,hp,mp,CON,DEX,INT,100,100,level,0,null,"",character_design,preset_dialogue,false,false,initial_prompt);
         if(skill.length>0){
             npc.addSkill(skill,skill_desc,dependent);
         }
@@ -322,6 +351,104 @@ export class Game{
         this.world_npc_map.set(name,this.current_world);
         this.buildPrompt(`新增角色${name}`);
     }
+
+    /**
+     * 属性检定函数
+     * @param baseDifficulty 基础难度等级
+     * @param usedSkill 是否使用了相关技能
+     * @param relevantAbility 相关属性值（体质/感知/智力）
+     * @returns 检定结果
+     */
+    abilityCheck(
+        baseDifficulty: string,
+        usedSkill: boolean,
+        relevantAbility: string,
+    ): string {
+        // 1. 基础DC映射
+        const baseDCMap = new Map<string,number>([
+        ['easy', 8],
+        ['mid', 12],
+        ['hard', 16],
+        ['extreme', 20]
+        ]);
+
+        // 获得平局等级/能力
+        let level = this.player.level
+        let CON = this.player.CON
+        let DEX = this.player.DEX
+        let INT = this.player.INT
+        let denominator = 1
+        
+        this.player.partyMembers.forEach(x => {
+            level += x.level;
+            CON += x.CON;
+            DEX += x.DEX;
+            INT += x.INT;
+            denominator += 1;
+          });
+
+        level = Math.ceil(level/denominator*100)/100;
+        CON = Math.ceil(CON/denominator*100)/100;
+        DEX = Math.ceil(DEX/denominator*100)/100;
+        INT = Math.ceil(INT/denominator*100)/100;
+    
+        // 2. 等级调整 - 防止高等级玩家一路碾压
+        const levelAdjustment = Math.floor(level / 3); // 每3级DC+1
+
+        const relevantAbilityMap = new Map<string,number>([
+            ["CON",CON],
+            ["DEX",DEX],
+            ["INT",INT]
+        ])
+    
+        // 3. 属性加值计算 (基于属性超过基础值10的部分)
+        const abilityBonus = Math.floor((relevantAbilityMap.get(relevantAbility)??CON - 10) / 2);
+    
+        // 4. 技能使用奖励
+        const skillBonus = usedSkill ? 2 : 0;
+    
+        // 5. 计算最终DC和调整值
+        const baseDC = baseDCMap.get(baseDifficulty)??10;
+        const adjustedDC = baseDC + levelAdjustment;
+        console.log(`基础难度等级判定：${baseDifficulty}`)
+        console.log(`调整后的骰子为：${adjustedDC}，等级“补负”为：${levelAdjustment}`)
+        const totalBonus = abilityBonus + skillBonus;
+    
+        // 6. 模拟d20投掷
+        const diceRoll = Math.floor(Math.random() * 20) + 1;
+        const finalRoll = diceRoll + totalBonus;
+        console.log(`判定点为${finalRoll}`)
+        // 7. 结果判定
+
+        const outcome_map = new Map<string,string>([
+            ['大成功','玩家的行为取得了成功，除了原本的预期以外，还发现了“意外收获”'],
+            ['成功','玩家的行为成功了'],
+            ['失败','玩家的行为失败了'],
+            ['大失败','玩家的行为不仅失败了，甚至还遭受了反效果']
+        ])
+
+        let outcome: string;
+    
+        // 先处理骰子自然结果（自然1和自然20）
+        if (diceRoll === 1) {
+            outcome = '大失败';
+        } else if (diceRoll === 20) {
+            outcome = '大成功';
+        } else {
+        // 基于调整后的结果判定
+            if (finalRoll >= adjustedDC + 5) {
+                outcome = '大成功';
+            } else if (finalRoll >= adjustedDC) {
+                outcome = '成功';
+            } else if (finalRoll >= adjustedDC - 5) {
+                outcome = '失败';
+            } else {
+                outcome = '大失败';
+            }
+        }
+        this.DiceInfo=outcome
+        return outcome_map.get(outcome)??'玩家的行为成功了'
+    };
 
     /**
      * NPC心态、设定改变
@@ -479,12 +606,14 @@ export class Game{
             if(k in npc_name){
                 enemys.push(v.convert_to_enemy());
                 this.NPCs.delete(k);
+                this.add_world_dynamic_info(this.current_world,`玩家队伍与${k}战斗并胜利，${k}死亡`);
             }
         })
         this.player.partyMembers.forEach((v,k) => {
             if(k in npc_name){
                 enemys.push(v.convert_to_enemy());
                 this.player.delete_partyMember(k);
+                this.add_world_dynamic_info(this.current_world,`玩家队伍与${k}战斗并胜利，${k}死亡`);
             }
         })
         //如果npc_name不合法的话，根据当前刷新的敌人build
@@ -566,7 +695,6 @@ export class Game{
             enemy_team += v.name+"、"
         })
         this.buildPrompt(`玩家一行人战胜了${enemy_team.slice(0,enemy_team.length-1)}`);
-        this.worldViews.get(this.current_world)?.addDynamicEvent(`\n玩家一行人战胜了${enemy_team.slice(0,enemy_team.length-1)}`)
         return JSON.stringify(current_battle.logs)
     }
     /** 
@@ -613,14 +741,12 @@ export class Game{
     addSkill(npc:string,name:string,description:string,dependent:string){
         if(npc=="self"){
             this.player.addSkill(name,description,dependent);
-            this.buildPrompt(`${this.player.name}习得技能：${name}`);
         }else{
             const current_npc = this.NPCs.get(npc);
             if(!current_npc){
                 return
             }
             current_npc.addSkill(name,description,dependent);
-            this.buildPrompt(`${current_npc.name}习得技能：${name}`);
         }
     }
 
@@ -633,14 +759,12 @@ export class Game{
     gainItem(npc:string,name:string,description:string){
         if(npc=="self"){
             this.player.gainItem(name,description);
-            this.buildPrompt(`${this.player.name}获得物品：${name}`);
         }else{
             const current_npc = this.NPCs.get(npc);
             if(!current_npc){
                 return
             }
             current_npc.gainItem(name,description);
-            this.buildPrompt(`${current_npc.name}获得物品：${name}`);
         }
     }
 
@@ -653,21 +777,19 @@ export class Game{
     minusItem(npc:string,name:string,description:string){
         if(npc=="self"){
             this.player.minusItem(name,description);
-            this.buildPrompt(`${this.player.name}失去物品：${name}`);
         }else{
             const current_npc = this.NPCs.get(npc);
             if(!current_npc){
                 return
             }
             current_npc.minusItem(name,description);
-            this.buildPrompt(`${current_npc.name}失去物品：${name}`);
         }
     }
     /**
      * 更新任务栏中的文本
      * @param s 更新后的文本
      */
-    refresh_quest(s:string){
+    refresh_side_quest(s:string){
         this.quests = s;
     }
 
@@ -697,9 +819,6 @@ export class Game{
         this.player.partyMembers.forEach((v)=>{
             v.current_prompt+="\n"+s;
         })
-        if(For_NPC_Respond){
-            this.built_Prompt_for_NPCs = true
-        }
     }
 
     // clearPrompt(){
@@ -731,58 +850,59 @@ export class Game{
     //结局,生成1个Prompt
 
     // 结局函数，生成结局提示词
-    end(
-        ending_with_high_EGO_and_high_morality: string,
-        ending_with_low_EGO_and_low_morality: string,
-        ending_with_high_EGO_and_low_morality: string,
-        ending_with_low_EGO_and_high_morality: string,
-        morality_threshold: number,
-        EGO_threshold: number
-    ) {
+    end() {
+        this.is_END = true
         let worldViewsStr = "";
         this.worldViews.forEach(worldview => {
         if (worldview.name !== "奇点侦测站") {
-            worldViewsStr += `${worldview.name}: ${worldview.toPromptString({ includeRelationships: true, maxDynamicEvents: 1000 })}\n\n`;
+            worldViewsStr += `${worldview.name}: ${worldview.get_base_prompt()}\n\n`;
         }
         });
     
         let NPCsStr = "";
         this.NPCs.forEach(npc => {
-        NPCsStr += `${npc.name}: ${npc.current_prompt}\n`;
+        NPCsStr += `${npc.name}: 
+# 角色信息
+${npc.character_design}
+
+# 对于其他世界的记忆：
+${npc.summary_prompt}
+
+# 重要记忆（按相关度排序）
+${npc.previous_prompt ?? ""}
+`.trim+"\n"
         });
     
         let playerEnding = "";
-        if (this.player.morality >= morality_threshold) {
-        if (this.player.EGO >= EGO_threshold) {
-            playerEnding = ending_with_high_EGO_and_high_morality;
+        if (this.player.morality >= defaultConfig.morality_threshold) {
+        if (this.player.EGO >= defaultConfig.EGO_threshold) {
+            playerEnding = defaultConfig.ending_with_high_EGO_and_high_morality;
         } else {
-            playerEnding = ending_with_low_EGO_and_high_morality;
+            playerEnding = defaultConfig.ending_with_low_EGO_and_high_morality;
         }
         } else {
-        if (this.player.EGO >= EGO_threshold) {
-            playerEnding = ending_with_high_EGO_and_low_morality;
+        if (this.player.EGO >= defaultConfig.EGO_threshold) {
+            playerEnding = defaultConfig.ending_with_high_EGO_and_low_morality;
         } else {
-            playerEnding = ending_with_low_EGO_and_low_morality;
+            playerEnding = defaultConfig.ending_with_low_EGO_and_low_morality;
         }
         }
     
         // 构建最终提示词
-        this.ending_prompt = `
-        游戏已结束。请根据以下信息生成结局描述，仿照《辐射》系列的风格，为每个世界和NPC提供结局叙述。忽略信息不足的NPC。
-        ## 世界观信息：
-        \`\`\`
-        ${worldViewsStr}
-        \`\`\`
-        ## NPC历史信息：
-        \`\`\`
-        ${NPCsStr}
-        \`\`\`
-        ## 玩家结局大意（请润色后使用）：
-        \`\`\`
-        ${playerEnding}
-        \`\`\`
-        请首先生成各个世界的结局描述，然后描述NPC的结局（如果该NPC有足够信息），最后详细描述玩家的结局。确保整体叙述连贯、富有沉浸感。
-        `.trim();
-        return;
+        const ending_prompt = `#### 结局生成：游戏已结束。请根据以下信息生成结局描述，仿照《辐射》系列的风格，为每个世界和NPC提供结局叙述。信息不足的NPC可以忽略。
+#### 世界观信息：
+\`\`\`
+${worldViewsStr}
+\`\`\`
+#### 各个NPC的历史信息：
+\`\`\`
+${NPCsStr}
+\`\`\`
+#### 玩家结局大意（请润色后使用）：
+\`\`\`
+${playerEnding}
+\`\`\`
+请首先生成各个世界的结局描述，然后描述NPC的结局（如果该NPC有足够信息），最后详细描述玩家的结局。确保整体叙述连贯、富有沉浸感。`.trim();
+        this.ending_prompt = ending_prompt;
     }
 }

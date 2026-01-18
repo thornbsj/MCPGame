@@ -27,6 +27,7 @@
     "axios": "^1.12.2",
     "element-plus": "^2.10.5",
     "jimp": "^1.6.0",
+    "markdown-it": "^14.1.0",
     "pinia": "^3.0.3",
     "vue-router": "^4.5.1"
   },

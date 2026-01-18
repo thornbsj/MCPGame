@@ -29,4 +29,5 @@ export interface CharacterData {
   type: string
   can_be_recruited: boolean
   disabled: boolean
+  should_public_response: boolean
 }

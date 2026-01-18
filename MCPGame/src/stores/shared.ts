@@ -25,6 +25,11 @@ interface PersistableSettings {
   img_generation_apikey:string;
   img_generation_model: string;
 
+  window_for_WorldView:number;
+  window_for_command:number;
+  window_for_NPC:number;
+  window_for_NPC_Dialogue:number;
+
   MCP_Server:string;
   port:number;
 }
@@ -32,6 +37,7 @@ interface PersistableSettings {
 // 定义需要持久化的对话历史
 interface PersistableHistory {
   history:Message[];
+  world_history:Message[];
   display_history:string[];
 }
 
@@ -70,10 +76,16 @@ export interface SharedState {
   img_generation_apikey:string;
   img_generation_model: string;
 
+  window_for_WorldView:number;
+  window_for_command:number;
+  window_for_NPC:number;
+  window_for_NPC_Dialogue:number;
+
   MCP_Server:string;
   port:number;
 
   history:Message[];
+  world_history:Message[];
   display_history:string[];
 
   current_gold:number;
@@ -90,14 +102,14 @@ export const useSharedStore = defineStore('shared', {
   state: ():SharedState => ({
     baseurl: "https://dashscope.aliyuncs.com/compatible-mode/v1/",
     apikey: "",
-    modelName:"deepseek-r1",
+    modelName:"qwen3-max",
     temperature:1,
     enable_thinking:false,
     stream:false,
 
     mini_model_baseurl: "https://dashscope.aliyuncs.com/compatible-mode/v1/",
     mini_model_apikey: "",
-    mini_model:"deepseek-r1-distill-llama-8b",
+    mini_model:"qwen-flash",
     mini_model_temperature:1,
     mini_model_enable_thinking:false,
     mini_model_stream:false,
@@ -108,10 +120,16 @@ export const useSharedStore = defineStore('shared', {
     img_generation_apikey:"",
     img_generation_model:"wan2.2-t2i-plus",
 
+    window_for_WorldView:5,
+    window_for_command:5,
+    window_for_NPC:5,
+    window_for_NPC_Dialogue:5,
+
     MCP_Server:"localhost",
     port:3000,
     //对话记录、显示记录
     history:[],
+    world_history:[],
     display_history:[],
 
     //背包显示：
@@ -156,6 +174,11 @@ export const useSharedStore = defineStore('shared', {
       img_generation_apikey:string;
       img_generation_model: string;
 
+      window_for_WorldView:number;
+      window_for_command:number;
+      window_for_NPC:number;
+      window_for_NPC_Dialogue:number;
+
       MCP_Server:string;
       port:number;
     }) {
@@ -176,6 +199,10 @@ export const useSharedStore = defineStore('shared', {
       this.img_generation_baseurl = settings.img_generation_baseurl;
       this.img_generation_apikey = settings.img_generation_apikey;
       this.img_generation_model = settings.img_generation_model;
+      this.window_for_WorldView = settings.window_for_WorldView;
+      this.window_for_command = settings.window_for_command;
+      this.window_for_NPC = settings.window_for_NPC;
+      this.window_for_NPC_Dialogue = settings.window_for_NPC_Dialogue;
       this.MCP_Server = settings.MCP_Server;
       this.port = settings.port;
       },
@@ -201,10 +228,14 @@ export const useSharedStore = defineStore('shared', {
             img_generation_baseurl:this.img_generation_baseurl,
             img_generation_apikey:this.img_generation_apikey,
             img_generation_model:this.img_generation_model,
+            window_for_WorldView:this.window_for_WorldView,
+            window_for_command:this.window_for_command,
+            window_for_NPC:this.window_for_NPC,
+            window_for_NPC_Dialogue:this.window_for_NPC_Dialogue,
             MCP_Server:this.MCP_Server,
             port:this.port
           };
-
+          console.log('try to save settings!');
           await window.api.saveSettings(settings);
           console.log('设置已保存到文件');
         }
@@ -230,6 +261,10 @@ export const useSharedStore = defineStore('shared', {
       img_generation_baseurl: this.img_generation_baseurl,
       img_generation_apikey: this.img_generation_apikey,
       img_generation_model: this.img_generation_model,
+      window_for_WorldView:this.window_for_WorldView,
+      window_for_command:this.window_for_command,
+      window_for_NPC:this.window_for_NPC,
+      window_for_NPC_Dialogue:this.window_for_NPC_Dialogue,
       MCP_Server: this.MCP_Server,
       port: this.port,
       history: this.history.map(msg => JSON.parse(
@@ -238,6 +273,12 @@ export const useSharedStore = defineStore('shared', {
           content: msg.content
         })
       )),
+      world_history: this.world_history.map(msg => JSON.parse(
+        JSON.stringify({
+          role: msg.role,
+          content: msg.content
+        })
+      ))
       //display_history: this.display_history
     });
     },
@@ -267,6 +308,10 @@ export const useSharedStore = defineStore('shared', {
               img_generation_baseurl: settings.img_generation_baseurl ?? this.img_generation_baseurl,
               img_generation_apikey: settings.img_generation_apikey ?? this.img_generation_apikey,
               img_generation_model: settings.img_generation_model ?? this.img_generation_model,
+              window_for_WorldView:settings.window_for_WorldView??this.window_for_WorldView,
+              window_for_command:settings.window_for_command??this.window_for_command,
+              window_for_NPC:settings.window_for_NPC??this.window_for_NPC,
+              window_for_NPC_Dialogue:settings.window_for_NPC_Dialogue??this.window_for_NPC_Dialogue,
               MCP_Server: settings.MCP_Server ?? this.MCP_Server,
               port: settings.port ?? this.port
             });
@@ -285,6 +330,7 @@ export const useSharedStore = defineStore('shared', {
         if (window.api) {
           const history: PersistableHistory = {
             history:this.history,
+            world_history:this.world_history,
             display_history:this.display_history
           };
 
@@ -301,6 +347,7 @@ export const useSharedStore = defineStore('shared', {
           const history = await window.api.loadHistory(index);
           if (history) {
             this.history = history.history || this.history;
+            this.world_history = history.world_history || this.world_history;
             this.display_history = history.display_history || this.display_history;
             console.log('历史已从文件加载');
             return true;
@@ -410,11 +457,16 @@ export const useSharedStore = defineStore('shared', {
       img_generation_baseurl: state.img_generation_baseurl,
       img_generation_apikey: state.img_generation_apikey,
       img_generation_model: state.img_generation_model,
+      window_for_WorldView: state.window_for_WorldView,
+      window_for_command: state.window_for_command,
+      window_for_NPC: state.window_for_NPC,
+      window_for_NPC_Dialogue: state.window_for_NPC_Dialogue,
       MCP_Server: state.MCP_Server,
       port: state.port
       }),
     persistableHistory:(state):PersistableHistory => ({
       history:state.history,
+      world_history:state.world_history,
       display_history:state.display_history
     }),
     persistableSaveSlots:(state):PersistableSaveSlots => ({

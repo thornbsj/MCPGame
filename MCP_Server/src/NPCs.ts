@@ -5,7 +5,7 @@ import { Character } from "./Character";
 interface ConversationMessage {
     speaker: string;
     message: string;
-    context: 'public' | 'private';
+    context: 'public' | 'private' | 'action';
     isRespond: boolean;
     timestamp: number;
 }
@@ -25,15 +25,18 @@ export class NPC extends Character{
         public CombatAttribute:Skill | null,
         public profile:string,// base64像素人物
         public character_design: string,
+        public preset_dialogue: string[],
         public hate:boolean=false,
         public potential_member = false,
-        public summary_prompt = "",
-        public current_prompt:string="",
+        public summary_prompt = "", // 总结过的信息
+        public previous_prompt = "", // NPC选择的要记住的重要信息
+        public current_prompt:string="", // 下一个输入时要加入的“非AI生产的系统信息”（buildPrompt函数手动加的信息）
         protected _skills: Skill[] = [], //技能
         protected _items:Map<string, number>  = new Map<string, number>(), //道具
         protected _partys: Map<string,NPC> = new Map<string,NPC>(), //队友 此处无用
         protected _dependent_infos = new Map<string,number>(),
-        protected _conversationHistory: ConversationMessage[] = []
+        protected _conversationHistory: ConversationMessage[] = [],
+        protected should_public_response: boolean = true
     ){
         super(name,hp,mp,CON,DEX,INT,EGO,morality,level,exp,0,CombatAttribute,profile,_skills,_items,_dependent_infos);
     }
@@ -79,12 +82,15 @@ export class NPC extends Character{
             _items: Array.from(this._items.entries()),
             _dependent_infos: Array.from(this._dependent_infos.entries()),
             character_design: this.character_design,
+            preset_dialogue: this.preset_dialogue,
             summary_prompt: this.summary_prompt,
+            previous_prompt: this.previous_prompt,
             current_prompt: this.current_prompt,
             hate: this.hate,
             potential_member: this.potential_member,
             // 新增对话历史
-            _conversationHistory: conversationHistory
+            _conversationHistory: conversationHistory,
+            should_public_response: this.should_public_response
         };
     }
 
@@ -119,7 +125,9 @@ export class NPC extends Character{
         // 加载其他属性
         this.profile = data.profile;
         this.character_design = data.character_design;
+        this.preset_dialogue = data.preset_dialogue
         this.summary_prompt = data.summary_prompt;
+        this.previous_prompt= data.previous_prompt;
         this.current_prompt = data.current_prompt;
         this.hate = data.hate || false;
         this.potential_member = data.potential_member || false;
@@ -156,6 +164,8 @@ export class NPC extends Character{
                 timestamp: msg.timestamp || Date.now(),
             }));
         }
+
+        this.should_public_response = data.should_public_response ?? true
     }
 
     /**
@@ -164,6 +174,7 @@ export class NPC extends Character{
     */
     add_character_design(new_info:string){
         this.character_design += "\n"+new_info;
+        this.preset_dialogue = []
     }
 
     convert_to_enemy(){
@@ -218,7 +229,7 @@ export class NPC extends Character{
         speaker: string, 
         message: string, 
         isRespond: boolean,
-        context: 'public' | 'private' = 'public', 
+        context: 'public' | 'private' | 'action' = 'public', 
     ): void {
         this._conversationHistory.push({
             speaker,
@@ -227,65 +238,19 @@ export class NPC extends Character{
             isRespond,
             timestamp: Date.now()
         });
-        
-        // 限制历史记录长度，防止过长
-        // if (this._conversationHistory.length > 500) {
-        //     this._conversationHistory = this._conversationHistory.slice(-500);
-        // }
     }
 
+    add_last_situation(){
+        this.addConversationMessage('',this.current_prompt,false,"action")
+        this.current_prompt = ''
+    }
 
-    /**
-     * 构建对话提示词
-     * @param context 对话上下文('public'或'private')
-     * @param participants 参与者列表(私聊时需要)
-     */
-     buildPrompt(context: 'public' | 'private' = 'public', participants: string[] = []): any[] {
-        // 基础角色信息
-        const basePrompt = `
-        # 角色信息
-        ${this.summary_prompt}
-        ${this.character_design}
-
-        # 当前情境
-        ${this.current_prompt}
-
-        # 对话规则
-        ${context === 'public' ? 
-            '你正在参与公共聊天，所有玩家和NPC都能看到你的发言。请根据对话上下文以及MCP中提供的工具决定回应以及行动。' : 
-            `你正在与${participants.filter(p => p !== this.name).join('、')}进行私人对话，只有你们能看见这些消息。请根据对话上下文以及MCP中提供的工具决定回应以及行动。`}
-        `.trim();
-        
-        // 获取相关对话历史
-        const relevantHistory = this._conversationHistory;
-        
-        // 转换为OpenAI消息格式
-        const messages: any[] = [
-        ];
-
-        const user_input: string[] = []
-        // 添加历史消息，标记上下文
-        if(relevantHistory.length>0){
-            relevantHistory.forEach(msg => {
-                const contextPrefix = msg.context === 'public' ? '【公聊】' : '【私聊】';
-                if(msg.isRespond){
-                    if(user_input.length>0){
-                        messages.push({role: "user",content: user_input.join("\n")})
-                        user_input.length=0;
-                    }
-                    messages.push({role: "assistant",content: `${msg.message}`})
-                }else{
-                    user_input.push(`${contextPrefix}【${msg.speaker}】: ${msg.message}`);
-                }
-            });
-        }
-        if(user_input.length>0){
-            messages.push({role: "user",content: user_input.join("\n")})
-            user_input.length=0;
-        }
-        messages.push({ role: "system", content: basePrompt })
-        
-        return messages;
+    change_should_public_response(){
+        this.should_public_response = !this.should_public_response
     }
     
+    // 加入重要信息
+    update_system_memory(memory_content:string,relevance_level:number){
+        this.previous_prompt += `\n【${relevance_level}星】${memory_content}`
+    }
 }

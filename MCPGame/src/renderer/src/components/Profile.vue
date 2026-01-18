@@ -8,7 +8,7 @@
 </template>
 
 <script setup lang="ts">
-import { inject, defineProps, withDefaults, Ref } from 'vue'
+import { inject, Ref } from 'vue'
 import Avatar from '../../../../resources/Avatar.png'
 import { CharacterData, Skill } from '../Character'
 
@@ -26,7 +26,8 @@ const props = withDefaults(defineProps<CharacterData>(), {
   CombatAttribute: null,
   type: 'player',
   can_be_recruited: false,
-  disabled: false
+  disabled: false,
+  should_public_response: true
 })
 
 const could_be_recruit = () => {
@@ -50,6 +51,7 @@ const change_selected_profile = () => {
   characterData.value.CombatAttribute = props.CombatAttribute
   characterData.value.type = props.type
   characterData.value.can_be_recruited = props.can_be_recruited
+  characterData.value.should_public_response = props.should_public_response
 }
 
 const handleClick = () => {

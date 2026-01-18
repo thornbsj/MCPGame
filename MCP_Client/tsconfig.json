@@ -30,6 +30,8 @@
     "noUncheckedSideEffectImports": true,
     "moduleDetection": "force",
     "skipLibCheck": true,
-    "esModuleInterop":true
+    "esModuleInterop":true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true
   }
 }

@@ -15,7 +15,19 @@
         {{ model }}
       </option>
     </select>
+    <div class="window_setting">
+      <ElText class="tip"> 世界观对话窗口大小 </ElText>
+      <input v-model="localSettings.window_for_WorldView" class="input_infos_window" />
 
+      <ElText class="tip"> 行动对话窗口大小 </ElText>
+      <input v-model="localSettings.window_for_command" class="input_infos_window" />
+
+      <ElText class="tip"> NPC记忆窗口大小 </ElText>
+      <input v-model="localSettings.window_for_NPC" class="input_infos_window" />
+
+      <ElText class="tip"> NPC对话窗口大小 </ElText>
+      <input v-model="localSettings.window_for_NPC_Dialogue" class="input_infos_window" />
+    </div>
     <ElText :class="connect_test_succuess.main_model_class">
       {{ connect_test_succuess.main_model }}
     </ElText>
@@ -51,7 +63,9 @@
     <ElText class="tip"> 小模型API秘钥 </ElText>
     <input v-model="localSettings.mini_model_apikey" class="input_infos" type="password" />
 
-    <ElText class="tip"> 小模型名称；用以异步对话决定是否开口以及生成敌人（必须支持工具调用） </ElText>
+    <ElText class="tip">
+      小模型名称；用以异步对话决定是否开口以及生成敌人（必须支持工具调用）
+    </ElText>
     <input v-model="localSettings.mini_model" class="input_infos" />
 
     <ElText class="tip"> 模型列表 </ElText>
@@ -96,7 +110,11 @@
       disabled
     />
 
-    <ElCheckbox v-model="localSettings.img_generation" label="使用文生图 （暂时只支持通义万相）" class="input_infos" />
+    <ElCheckbox
+      v-model="localSettings.img_generation"
+      label="使用文生图 （暂时只支持通义万相）"
+      class="input_infos"
+    />
 
     <ElText class="tip"> 文生图API设置（暂时只支持通义万相） </ElText>
     <input v-model="localSettings.img_generation_baseurl" class="input_infos" disabled />
@@ -119,7 +137,13 @@
 
     <ElButton type="success" class="test_connection" @click="test_connection">测试连接</ElButton>
     <ElButton type="success" class="backToGame" @click="backToGame">保存</ElButton>
-    <ElButton type="success" class="backToGame" @click="StartGame" v-show="props.father_page == 'cover_start'">开始游戏</ElButton>
+    <ElButton
+      v-show="props.father_page == 'cover_start'"
+      type="success"
+      class="backToGame"
+      @click="StartGame"
+      >开始游戏</ElButton
+    >
   </div>
 </template>
 <script setup lang="ts">
@@ -148,8 +172,12 @@ const localSettings = ref({
   img_generation_baseurl: '',
   img_generation_apikey: '',
   img_generation_model: '',
+  window_for_WorldView: 10,
+  window_for_command: 10,
+  window_for_NPC: 10,
+  window_for_NPC_Dialogue: 10,
   MCP_Server: '',
-  port: 3000
+  port: 3000,
 })
 
 const connect_test_succuess = ref({
@@ -169,7 +197,6 @@ const mini_model = ref('')
 
 onMounted(async () => {
   await sharedStore.loadSettingsFromFile()
-  console.log(sharedStore.img_generation)
   localSettings.value = {
     baseurl: sharedStore.baseurl,
     apikey: sharedStore.apikey,
@@ -188,8 +215,12 @@ onMounted(async () => {
     img_generation_baseurl: sharedStore.img_generation_baseurl,
     img_generation_apikey: sharedStore.img_generation_apikey,
     img_generation_model: sharedStore.img_generation_model,
+    window_for_WorldView: sharedStore.window_for_WorldView,
+    window_for_command: sharedStore.window_for_command,
+    window_for_NPC: sharedStore.window_for_NPC,
+    window_for_NPC_Dialogue: sharedStore.window_for_NPC_Dialogue,
     MCP_Server: sharedStore.MCP_Server,
-    port: sharedStore.port
+    port: sharedStore.port,
   }
 })
 
@@ -211,9 +242,13 @@ const saveSettings = () => {
     img_generation_baseurl: localSettings.value.img_generation_baseurl,
     img_generation_apikey: localSettings.value.img_generation_apikey,
     img_generation_model: localSettings.value.img_generation_model,
+    window_for_WorldView: localSettings.value.window_for_WorldView,
+    window_for_command: localSettings.value.window_for_command,
+    window_for_NPC: localSettings.value.window_for_NPC,
+    window_for_NPC_Dialogue: localSettings.value.window_for_NPC_Dialogue,
     MCP_Server: localSettings.value.MCP_Server,
     port: localSettings.value.port,
-    mini_model_temperature: 0
+    mini_model_temperature: localSettings.value.mini_model_temperature
   })
   sharedStore.saveSettingsToFile()
 }
@@ -247,6 +282,7 @@ const updateFromInput_mini = () => {
 // }
 const changePage = inject('change_page') as (page: string) => void
 const props = defineProps<{
+  // eslint-disable-next-line vue/prop-name-casing
   father_page: string
 }>()
 const backToGame = () => {
@@ -376,6 +412,14 @@ export default defineComponent({
   display: flex;
   width: 100%;
 }
+
+.input_infos_window {
+  margin-bottom: 10px;
+  opacity: 0.7;
+  background-color: white;
+  display: inline-block;
+}
+
 .backToGame {
   width: 20%;
   margin-left: 40%;
@@ -431,5 +475,9 @@ export default defineComponent({
 }
 .test_failed {
   color: red;
+}
+.window_setting {
+  display: inline-block;
+  justify-content: center;
 }
 </style>

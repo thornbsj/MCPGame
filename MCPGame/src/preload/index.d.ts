@@ -24,6 +24,11 @@ export interface IElectronAPI {
     enable_thinking?: boolean
     stream?: boolean
 
+    window_for_WorldView?: number
+    window_for_command?: number
+    window_for_NPC?: number
+    window_for_NPC_Dialogue?: number
+
     mini_model_baseurl?: string
     mini_model?: string
     mini_model_temperature?: number
@@ -43,6 +48,7 @@ export interface IElectronAPI {
   saveHistory: (settings: unknown, index: number) => Promise<{ success: boolean; error?: string }>
   loadHistory: (index: number) => Promise<{
     history?: Message[]
+    world_history?: Message[]
     display_history: string[]
   }>
   deleteHistory: (index: number) => void

@@ -138,6 +138,7 @@ const Game_Begin = async () => {
   const store = useSharedStore()
   store.$patch({
     history: [],
+    world_history:[],
     display_history: []
   })
   displayedOldHistory.value = []

@@ -113,14 +113,18 @@ export class Player extends Character{
             CombatAttribute,
             data.profile,
             data.character_design,
+            data.preset_dialogue,
             false,
             false,
             data.summary_prompt,
+            data.previous_prompt,
             data.current_prompt,
             _skills,
             new Map(data._items),
             new Map<string,NPC>(),
-            new Map(data._dependent_infos)
+            new Map(data._dependent_infos),
+            data._conversationHistory,
+            data.should_public_response
         )
     }
 

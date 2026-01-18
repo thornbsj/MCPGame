@@ -4,10 +4,10 @@
     <Start v-show="current_page === 'start'" class="page" />
     <backpack v-show="current_page === 'backpack'" class="page" />
     <Cover v-show="current_page === 'cover'" class="page" />
-    <settings v-show="current_page === 'setting_cover'" class="page" father_page="cover" />
-    <settings v-show="current_page === 'setting'" class="page" father_page="game" />
+    <settings v-if="current_page === 'setting_cover'" class="page" father_page="cover" />
+    <settings v-if="current_page === 'setting'" class="page" father_page="game" />
     <settings
-      v-show="current_page === 'setting_cover_start'"
+      v-if="current_page === 'setting_cover_start'"
       class="page"
       father_page="cover_start"
     />
@@ -47,6 +47,8 @@ import world2 from '../../../resources/world2.png'
 import world3 from '../../../resources/world3.png'
 import world4 from '../../../resources/world4.png'
 import final_world from '../../../resources/final_world.png'
+
+import md from './render_markdown'
 
 const current_page: Ref<string, string> = ref('cover')
 const battleProcess = ref<BattleLog[]>([])
@@ -147,7 +149,8 @@ const set_NPC_cards = (jsonData) => {
     skills: jsonData.player._skills,
     CombatAttribute: jsonData.player.CombatAttribute,
     can_be_recruited: false,
-    disabled: false
+    disabled: false,
+    should_public_response: true
   })
   for (const npc of jsonData.player._partys) {
     Server_teammates.push({
@@ -164,7 +167,8 @@ const set_NPC_cards = (jsonData) => {
       skills: npc._skills,
       CombatAttribute: npc.CombatAttribute,
       can_be_recruited: false,
-      disabled: false
+      disabled: false,
+      should_public_response: npc.should_public_response
     })
   }
 
@@ -172,6 +176,8 @@ const set_NPC_cards = (jsonData) => {
   const world_npc_map = new Map<string, string>(jsonData.world_npc_map)
   for (const npc of jsonData.NPCs) {
     if ((world_npc_map.get(npc.name) ?? '') == jsonData.current_world) {
+      console.log(' 当前更新的npc： ')
+      console.log(npc)
       Server_NPCs.push({
         profile: npc.profile,
         hp: npc.hp,
@@ -186,7 +192,8 @@ const set_NPC_cards = (jsonData) => {
         skills: npc._skills,
         CombatAttribute: npc.CombatAttribute,
         can_be_recruited: npc.potential_member,
-        disabled: false
+        disabled: false,
+        should_public_response: npc.should_public_response
       })
     }
   }
@@ -206,22 +213,29 @@ const set_NPC_cards = (jsonData) => {
       skills: [],
       CombatAttribute: null,
       can_be_recruited: false,
-      disabled: false
+      disabled: false,
+      should_public_response: false
     })
   }
 
   for (const npc of Server_teammates) {
     bound_skill(npc)
   }
+  console.log(Server_NPCs)
   teammates.value = Server_teammates
   npcs.value = Server_NPCs
   enemys.value = Server_enemys
   EGO.value = jsonData.player.EGO
-  quests.value = jsonData.quests
+  quests.value = build_quest_string(jsonData)
 }
 
 const update_NPC_cards = async () => {
   const store = useSharedStore()
+  const connect = await Client_update_Settings()
+  if (!connect) {
+    console.log('连接LLM出错', '无法将历史记录传给LLM，请检查MCP_Client是否开启')
+    return
+  }
   await fetch(`http://localhost:${Client_Port}/setProfiles`)
   const response = await fetch(`http://${store.MCP_Server}:${store.port}/game/status`)
   const jsonData = await response.json()
@@ -243,6 +257,7 @@ const recruit = async (name: string) => {
 }
 
 const clientstore = ClientPortStore()
+clientstore.getClientPort()
 const Client_Port = clientstore.port //调试时写为3001
 console.log(Client_Port)
 
@@ -264,7 +279,7 @@ const game_init = async () => {
   await fetch(`http://${store.MCP_Server}:${store.port}/initialize`)
 }
 
-const update_historys = (jsonData: any) => {
+const update_historys = (jsonData) => {
   //将服务端的history拿过来
   const store = useSharedStore()
   for (const res of jsonData.display_history) {
@@ -277,6 +292,38 @@ const update_historys = (jsonData: any) => {
       role: his.role,
       content: his.content
     })
+  }
+  store.world_history.length = 0
+  for (const his of jsonData.world_history) {
+    store.world_history.push({
+      role: his.role,
+      content: his.content
+    })
+  }
+}
+
+const build_quest_string = (jsonData) => {
+  try {
+    const world_stage = new Map<string, string>(jsonData.world_infos)
+    if (!world_stage.has(jsonData.current_world)) {
+      console.log('world_infos和current_world不匹配！')
+      return ''
+    }
+    const current_world = JSON.parse(world_stage.get(jsonData.current_world) ?? '')
+
+    if (current_world.stages[current_world.currentStageIndex] == undefined) {
+      console.log('currentStageIndex和stage数字不匹配！')
+      return ''
+    }
+    const current_stage = current_world.stages[current_world.currentStageIndex]
+    let res = '【主线任务】' + current_stage.quest_name
+    if (jsonData.quests && jsonData.quests.length > 0) {
+      res += '\n\n【支线任务】' + jsonData.quests
+    }
+    return res
+  } catch (error) {
+    console.log(error)
+    return ''
   }
 }
 
@@ -344,6 +391,11 @@ const refresh_enemy = async () => {
 }
 
 const set_player_profile = async (ipt: string) => {
+  const connect = await Client_update_Settings()
+  if (!connect) {
+    console.log('连接LLM出错', '无法将历史记录传给LLM，请检查MCP_Client是否开启')
+    return
+  }
   await fetch(`http://localhost:${Client_Port}/set_player_profile`, {
     method: 'POST',
     headers: {
@@ -405,7 +457,7 @@ const parseNPCTags = (text: string): ContentSegment[] => {
   return [
     {
       type: 'text',
-      content: text
+      content: md.render(text)
     }
   ]
 }
@@ -424,7 +476,8 @@ const characterData = ref<CharacterData>({
   CombatAttribute: null,
   type: 'player',
   can_be_recruited: false,
-  disabled: false
+  disabled: false,
+  should_public_response: false
 })
 
 const scrollToBottom = () => {
@@ -453,6 +506,13 @@ const currentBackground = async () => {
   const current_world = jsonData.current_world
   const res = background_dict.get(current_world) ?? main_world
   current_background_img.value = `url(${res})`
+}
+
+const isEnd = async (): Promise<boolean> => {
+  const store = useSharedStore()
+  const response = await fetch(`http://${store.MCP_Server}:${store.port}/game/status`)
+  const jsonData = await response.json()
+  return jsonData.is_END ?? false
 }
 
 provide('current_page', current_page)
@@ -487,6 +547,7 @@ provide('parseNPCTags', parseNPCTags)
 provide('npcRespondPattern', npcRespondPattern)
 provide('currentBackground', currentBackground)
 provide('current_background_img', current_background_img)
+provide('isEnd', isEnd)
 </script>
 <style>
 .app-container {
@@ -512,5 +573,20 @@ body,
   left: 0;
   width: 100%;
   height: 100%;
+}
+
+pre {
+  background-color: #f5f5f5;
+  padding: 1em;
+  border-radius: 5px;
+  overflow-x: auto;
+  margin-bottom: 1em;
+  white-space: pre-wrap;
+  word-break: break-all;/* 对于很长的连续字符强制换行 */
+}
+
+pre code {
+  background-color: transparent;
+  padding: 0;
 }
 </style>

@@ -20,7 +20,12 @@ export class SharedState {
         public MCP_Server:string='',
         public port:number=3000,
         public history:Message[] = [],
-        public display_history:string[] = []
+        public world_history:Message[] = [],
+        public display_history:string[] = [],
+        public window_for_WorldView:number = 7,
+        public window_for_command:number = 7,
+        public window_for_NPC:number = 7,
+        public window_for_NPC_Dialogue = 7
     ){}
 
     toJson(): string {
@@ -43,7 +48,12 @@ export class SharedState {
       MCP_Server: this.MCP_Server,
       port: this.port,
       history: this.history.map(msg => JSON.parse(msg.toJson())),
-      display_history: this.display_history
+      world_history: this.world_history.map(msg => JSON.parse(msg.toJson())),
+      display_history: this.display_history,
+      window_for_WorldView:this.window_for_WorldView,
+      window_for_command:this.window_for_command,
+      window_for_NPC:this.window_for_NPC,
+      window_for_NPC_Dialogue:this.window_for_NPC_Dialogue
     });
     }
 }

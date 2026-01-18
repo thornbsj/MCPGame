@@ -3,12 +3,13 @@ import {Request,Response} from "express";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import defaultConfig from "./defaultconfig";
+import defaultConfig, { add_NPC_prompt } from "./defaultconfig";
 import { Game } from "./GM";
 import { loadConfig } from './configLoader';
 import * as fs from 'fs';
 import { Skill } from "./Skill";
 import bodyParser from "body-parser";
+import { NPC } from "./NPCs";
 
 const expressApp = express();
 expressApp.use(bodyParser.json({ limit: '100mb'}))
@@ -27,12 +28,18 @@ function getSaveFileName(slot: number): string {
 }
 
 const game = new Game();
-game.add_world_info("奇点侦测站","init",defaultConfig.main_world);
-game.add_world_info("齿轮","init",defaultConfig.world1);
-game.add_world_info("源法","init",defaultConfig.world2);
-game.add_world_info("混元","init",defaultConfig.world3);
-game.add_world_info("黯蚀","init",defaultConfig.world4);
-game.add_world_info("终焉","init",defaultConfig.final_world);
+defaultConfig.world_settings.forEach(world_setting => {
+  game.add_world_info(
+    world_setting.world_name,
+    world_setting.world_base_layer,
+    world_setting.world_stages,
+    world_setting.isFinal,
+    world_setting.world_transition,
+    world_setting.world_hasSpecial,
+    world_setting.enemy_prompt
+    )
+})
+
 //saveSlots
 async function getSaveSlotInfo(slot: number): Promise<SaveSlot> {
   const filename = getSaveFileName(slot);
@@ -69,12 +76,17 @@ async function getSaveSlotInfo(slot: number): Promise<SaveSlot> {
 expressApp.get('/initialize', async (req, res) => {
   try {
     game.initialize()
-    game.add_world_info("奇点侦测站","init",defaultConfig.main_world);
-    game.add_world_info("齿轮","init",defaultConfig.world1);
-    game.add_world_info("源法","init",defaultConfig.world2);
-    game.add_world_info("混元","init",defaultConfig.world3);
-    game.add_world_info("黯蚀","init",defaultConfig.world4);
-    game.add_world_info("终焉","init",defaultConfig.final_world);
+    defaultConfig.world_settings.forEach(world_setting => {
+      game.add_world_info(
+        world_setting.world_name,
+        world_setting.world_base_layer,
+        world_setting.world_stages,
+        world_setting.isFinal,
+        world_setting.world_transition,
+        world_setting.world_hasSpecial,
+        world_setting.enemy_prompt
+        )
+    })
     res.status(200).json("游戏重置成功")
   } catch (error) {
     console.error("初始化错误:", error);
@@ -150,6 +162,19 @@ expressApp.post('/load', async (req, res) => {
   }
 });
 
+expressApp.post('/broadcastPrompt', async (req, res) => {
+  try {
+    const { prompt } = req.body;
+    
+    game.buildPrompt(prompt,true);
+    
+    res.status(200).json({ message: "提示词广播成功" });
+  } catch (error) {
+    console.error("广播错误:", error);
+    res.status(500).json({ error: "广播失败" });
+  }
+});
+
 expressApp.post('/delete', async (req, res) => {
   try {
     const { slot } = req.body;
@@ -180,9 +205,17 @@ expressApp.get('/game/status',(req: Request, res: Response) =>{
   try{
     let result = game.toJson();
     result.current_worldview = game.worldViews.get(game.current_world)?.toPromptString();
+    result.current_base_worldview = game.worldViews.get(game.current_world)?.get_base_prompt();
+    result.enemy_prompt = game.worldViews.get(game.current_world)?.enemy_prompt;
+    result.dynamic_prompt = game.worldViews.get(game.current_world)?.getRecentDynamicEvents();
+    result.quest_prompt = game.worldViews.get(game.current_world)?.get_quest_prompt();
+    result.NPC_prompt = game.worldViews.get(game.current_world)?.NPC_prompt();
+    result.special_prompt_world = game.worldViews.get(game.current_world)?.get_special_world();
+    result.special_prompt_player = game.worldViews.get(game.current_world)?.get_special_player();
     res.status(200).json(result);
   }catch(error){
     console.log(error);
+    res.status(500).json()
   }
 })
 
@@ -198,6 +231,26 @@ expressApp.post('/game/chageSkill',async(req:Request,res:Response)=>{
     res.status(200).json("已成功绑定");
   }catch(error){
     console.log(error);
+    res.status(500).json()
+  }
+})
+
+expressApp.post('/game/change_public_response_status',async(req:Request,res:Response)=>{
+  try{
+    const { name } = req.body;
+    if(name == "self"){
+      res.status(200).json("self无此功能");
+    }else{
+      if(game.player.partyMembers.has(name)){
+        game.player.partyMembers.get(name)?.change_should_public_response();
+      } else {
+        game.NPCs.get(name)?.change_should_public_response();
+      }
+      res.status(200).json();
+    }
+  }catch(error){
+    console.log(error);
+    res.status(500).json()
   }
 })
 
@@ -213,22 +266,7 @@ expressApp.post('/game/addSkill',async(req:Request,res:Response)=>{
     res.status(200).json("已成功绑定");
   }catch(error){
     console.log(error);
-  }
-})
-
-
-expressApp.post('/game/getprompt',async(req:Request,res:Response)=>{
-  try{
-    const { name, context } = req.body;
-    let prompt = [];
-    if(game.player.partyMembers.has(name)){
-      prompt = game.player.partyMembers.get(name)?.buildPrompt(context,[game.player.name??'玩家'])??[];
-    }else{
-      prompt = game.NPCs.get(name)?.buildPrompt(context,[game.player.name??'玩家'])??[];
-    }
-    res.status(200).json(prompt);
-  }catch(error){
-    console.log(error);
+    res.status(500).json()
   }
 })
 
@@ -244,26 +282,63 @@ expressApp.post('/game/addPrompt',async(req:Request,res:Response)=>{
     res.status(200).json(`为${name}添加${speaker}发言信息成功`);
   }catch(error){
     console.log(error);
-    res.status(500);
+    res.status(500).json();
   }
 })
 
-expressApp.get('/game/set_built_Prompt_false',async(req:Request,res:Response)=>{
+expressApp.get('/game/clean_dice_info',async(req:Request,res:Response)=>{
   try{
-    game.built_Prompt_for_NPCs = false
+    game.DiceInfo = ''
+    game.transition = ''
     res.status(200).json();
   }catch(error){
     console.log(error);
-    res.status(500);
+    res.status(500).json();
   }
 })
 
-expressApp.get('/game/built_Prompt',async(req:Request,res:Response)=>{
+expressApp.get('/game/get_dice_info',async(req:Request,res:Response)=>{
   try{
-    res.status(200).json({isBuilt:game.built_Prompt_for_NPCs});
+    res.status(200).json({dice_info:game.DiceInfo, transition: game.transition});
   }catch(error){
     console.log(error);
-    res.status(500);
+    res.status(500).json();
+  }
+})
+
+expressApp.post('/game/get_NPC',async(req:Request,res:Response)=>{
+  try{
+    const { name } = req.body;
+    let npc:any = undefined;
+    if(game.player.partyMembers.has(name)){
+      npc = game.player.partyMembers.get(name)?.NPC_toJSON();
+    }else{
+      npc = game.NPCs.get(name)?.NPC_toJSON();
+    }
+    res.status(200).json(npc);
+  }catch(error){
+    console.log(error);
+    res.status(500).json()
+  }
+})
+
+expressApp.post('/game/add_NPC_last_info',async(req:Request,res:Response)=>{
+  try{
+    const { name } = req.body;
+    let npc:undefined|NPC = undefined;
+    if(game.player.partyMembers.has(name)){
+      npc = game.player.partyMembers.get(name);
+    }else{
+      npc = game.NPCs.get(name);
+    }
+    if(npc !== undefined){
+      npc.add_last_situation();
+    }
+
+    res.status(200).json();
+  }catch(error){
+    console.log(error);
+    res.status(500).json()
   }
 })
 
@@ -273,6 +348,7 @@ expressApp.get('/game/checkBetrayal',(req: Request, res: Response) =>{
     res.status(200).json(result);
   }catch(error){
     console.log(error);
+    res.status(500).json()
   }
 })
 
@@ -281,7 +357,7 @@ expressApp.get('/game/BattleBtn',(req: Request, res: Response) =>{
     res.status(200).json(game.battle())
   }catch(error){
     console.log(error);
-    res.status(500);
+    res.status(500).json();
   }
 })
 
@@ -295,7 +371,7 @@ expressApp.post('/game/getProfile',(req: Request, res: Response) =>{
     }
   }catch(error){
     console.log(error);
-    res.status(500);
+    res.status(500).json();
   }
 })
 
@@ -313,7 +389,7 @@ expressApp.post('/game/setProfile',(req: Request, res: Response) =>{
     res.status(200).json(`为${name}设置头像成功`);
   }catch(error){
     console.log(`设置头像失败！${error}`);
-    res.status(500);
+    res.status(500).json();
   }
 })
 
@@ -329,6 +405,19 @@ expressApp.post('/game/setEnemyProfile',(req: Request, res: Response) =>{
   }catch(error){
     console.log(error);
     console.log(`设置头像失败！${error}`);
+    res.status(500).json()
+  }
+})
+
+expressApp.post('/game/addSummary',(req: Request, res: Response) =>{
+  try{
+    const{summary} = req.body;
+    game.addSummaryLog(summary);
+    res.status(200).json(`添加世界观总结成功`);
+  }catch(error){
+    console.log(error);
+    console.log(`添加世界观总结失败！${error}`);
+    res.status(500).json()
   }
 })
 
@@ -341,6 +430,249 @@ expressApp.post('/add_to_party', async (req, res) => {
     console.error("加入队友错误：", error);
     res.status(500).json({ error: "无法加入队友" });
   }
+});
+
+//MCP for world infos
+expressApp.post('/WorldMCP',async (req: Request,res: Response) => {
+  try {
+    const server = new McpServer({
+      name: "GM",
+      version: "1.0.0"
+    });
+    const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+    });
+    res.on('close', () => {
+      console.log('Request closed');
+      transport.close();
+      server.close();
+    });
+
+    server.registerTool("complete_main_quest",
+      {
+        title: "完成某个主线任务",
+        description: defaultConfig.complete_main_quest,
+        inputSchema: {}
+      },
+      async ({}) => 
+        {
+          let success_info = ``;
+          const faild_info = `失败动作：完成主线任务`;
+          try {
+            success_info = game.advanceToNextStage();
+            console.log(success_info);
+            return {content: [{ type: "text", text: success_info }]} 
+          } catch (error) {
+            console.log(error)
+            return {content: [{ type: "text", text: faild_info }]} 
+          }
+        }
+    );
+
+    server.registerTool("add_world_info",
+      {
+        title: "更新世界观",
+        description: defaultConfig.add_world_info,
+        inputSchema: { info:z.string() }
+      },
+      async ({ info }) => 
+        {
+          const world = game.current_world
+          const success_info = `成功为世界${world}增加世界观:${info}`;
+          const faild_info = `失败动作：为世界${world}增加世界观:${info}`;
+          try {
+            game.add_world_dynamic_info(world,info);
+            console.log(success_info);
+            return {content: [{ type: "text", text: success_info }]} 
+          } catch (error) {
+            console.log(error)
+            return {content: [{ type: "text", text: faild_info }]} 
+          }
+        }
+    );
+
+    const game_npc_names = add_NPC_prompt(game.getCurrentNPCs())
+    // console.log(game_npc_names)
+
+    server.registerTool("add_NPC",
+      {
+        title: "添加NPC",
+        description: game_npc_names,
+        inputSchema: { 
+          name:z.string(),
+          CON:z.number(),
+          DEX:z.number(),
+          INT:z.number(),
+          level:z.number(),
+          skill:z.string(),
+          skill_desc:z.string(),
+          dependent:z.string(),
+          item:z.string(),
+          item_description:z.string()
+         }
+      },
+      async ({
+        name,
+        CON,
+        DEX,
+        INT,
+        level,
+        skill,
+        skill_desc,
+        dependent,
+        item,
+        item_description
+       }) => 
+        {
+          const npc_name = name.replace(/（[^（）]*）/g, '')
+          const success_info = `成功添加NPC${npc_name}`;
+          const faild_info = `失败动作：添加NPC${npc_name}-${CON}-${DEX}-${INT}-${level}-${skill}-${skill_desc}-${dependent}-${item}-${item_description}`;
+          try {
+            const CharacterDesign = defaultConfig.npcs.find(item => item.name === npc_name)
+            if(CharacterDesign == undefined){
+              return {content: [{ type: "text", text: `无此预设人物: ${npc_name}` }]}
+            }
+            game.add_NPC(
+              npc_name,
+              CON,
+              DEX,
+              INT,
+              level,
+              CharacterDesign.presets,
+              CharacterDesign.preset_dialogue,
+              skill,
+              skill_desc,
+              dependent,
+              item,
+              item_description
+            );
+            console.log(success_info);
+            return {content: [{ type: "text", text: success_info }]} 
+          } catch (error) {
+            console.log(error)
+            return {content: [{ type: "text", text: faild_info }]} 
+          }
+        }
+    );
+
+    server.registerTool("refresh_side_quest",
+      {
+        title: "刷新支线任务信息",
+        description: defaultConfig.refresh_side_quest,
+        inputSchema: { s:z.string() }
+      },
+      async ({ s }) => 
+        {
+          const success_info = `成功刷新任务信息${s}`;
+          const faild_info = `失败动作：刷新任务信息${s}`;
+          try {
+            game.refresh_side_quest(s);
+            console.log(success_info);
+            return {content: [{ type: "text", text: success_info }]} 
+          } catch (error) {
+            console.log(error)
+            return {content: [{ type: "text", text: faild_info }]} 
+          }
+        }
+    );
+
+    server.registerTool("abilityCheck",
+      {
+        title: "属性判定",
+        description: defaultConfig.abilityCheck,
+        inputSchema: { baseDifficulty: z.string(),
+          usedSkill: z.boolean(),
+          relevantAbility: z.string(), }
+      },
+      async ({ baseDifficulty,usedSkill,relevantAbility }) => 
+        {
+          const success_info = `成功判定属性`;
+          const faild_info = `失败动作：属性判定`;
+          try {
+            const res = game.abilityCheck(baseDifficulty,usedSkill,relevantAbility);
+            console.log(success_info);
+            return {content: [{ type: "text", text: res }]} 
+          } catch (error) {
+            console.log(error)
+            return {content: [{ type: "text", text: faild_info }]} 
+          }
+        }
+    );
+
+    server.registerTool("get_NPC_setting",
+      {
+        title: "查看人物人设",
+        description: defaultConfig.get_NPC_setting,
+        inputSchema: { npc_name: z.string() }
+      },
+      async ({ npc_name }) => 
+        {
+          const success_info = `成功获得${npc_name}的人设`;
+          const faild_info = `失败动作：获得${npc_name}的人设`;
+          try {
+            if(game.NPCs.has(npc_name)){
+              const res = game.NPCs.get(npc_name)?.character_design
+              console.log(success_info);
+              return {content: [{ type: "text", text: res??faild_info }]}
+            } else if(game.player.partyMembers.has(npc_name)){
+              const res = game.player.partyMembers.get(npc_name)?.character_design
+              console.log(success_info);
+              return {content: [{ type: "text", text: res??faild_info }]}
+            }else{
+              console.log(`当前游戏中没有此人：${npc_name}`)
+              if(game_npc_names.includes(npc_name)){
+                return {content: [{ type: "text", text: faild_info+`请调用\`add_NPC\`函数来添加NPC${npc_name}` }]}
+              }
+              return {content: [{ type: "text", text: faild_info }]}
+            }
+          } catch (error) {
+            console.log(error)
+            return {content: [{ type: "text", text: faild_info }]} 
+          }
+        }
+    );
+
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  } catch (error) {
+    console.error('Error handling MCP request:', error);
+    if (!res.headersSent) {
+      res.status(500).json({
+        jsonrpc: '2.0',
+        error: {
+          code: -32603,
+          message: 'Internal server error',
+        },
+        id: null,
+      });
+    }
+  }
+})
+
+// SSE notifications not supported in stateless mode
+expressApp.get('/WorldMCP', async (req: Request, res: Response) => {
+  console.log('Received GET MCP request');
+  res.writeHead(405).end(JSON.stringify({
+    jsonrpc: "2.0",
+    error: {
+      code: -32000,
+      message: "Method not allowed."
+    },
+    id: null
+  }));
+});
+
+// Session termination not needed in stateless mode
+expressApp.delete('/WorldMCP', async (req: Request, res: Response) => {
+  console.log('Received DELETE MCP request');
+  res.writeHead(405).end(JSON.stringify({
+    jsonrpc: "2.0",
+    error: {
+      code: -32000,
+      message: "Method not allowed."
+    },
+    id: null
+  }));
 });
 
 //Main MCP
@@ -363,133 +695,26 @@ expressApp.post('/mcp', async (req: Request, res: Response) => {
       server.close();
     });
 
-    server.registerTool("add_world_info",
-      {
-        title: "更新世界观",
-        description: defaultConfig.add_world_info,
-        inputSchema: { world:z.string(),info:z.string() }
-      },
-      async ({ world,info }) => 
-        {
-          const success_info = `成功为世界${world}增加世界观:${info}`;
-          const faild_info = `失败动作：为世界${world}增加世界观:${info}`;
-          try {
-            game.add_world_info(world,"dynamic",info);
-            console.log(success_info);
-            return {content: [{ type: "text", text: success_info }]} 
-          } catch (error) {
-            console.log(error)
-            return {content: [{ type: "text", text: faild_info }]} 
-          }
-        }
-    );
-
-    server.registerTool("update_relation",
-      {
-        title: "更新世界观中的势力关系",
-        description: defaultConfig.update_relation,
-        inputSchema: { world:z.string(),
-                      factionA:z.string(),
-                      factionB:z.string(),
-                      attitude:z.enum(["hostile", "neutral","friendly","allied"]),
-                      eventDescription:z.string(),
-                      tensionDelta:z.number()
-                    }
-      },
-      async ({ world,factionA,factionB,attitude,eventDescription,tensionDelta }) => 
-        {
-          const success_info = `成功为世界${world}增加派系冲突：${factionA}-${factionB}-${attitude}-${eventDescription}-${tensionDelta}`;
-          const faild_info = `失败动作：为世界${world}增加派系冲突：${factionA}-${factionB}-${attitude}-${eventDescription}-${tensionDelta}`;
-          try {
-            game.update_relation(
-              world,factionA,factionB,attitude,eventDescription,tensionDelta
-            );
-            console.log(success_info);
-            return {content: [{ type: "text", text: success_info }]} 
-          } catch (error) {
-            console.log(error)
-            return {content: [{ type: "text", text: faild_info }]} 
-          }
-        }
-    );
-
-    server.registerTool("change_world",
-      {
-        title: "穿越世界",
-        description: defaultConfig.change_world,
-        inputSchema: { world:z.string(),summary:z.string() }
-      },
-      async ({ world,summary }) => 
-        {
-          const success_info = `成功穿越到世界${world}`;
-          const faild_info = `失败动作：穿越到世界${world}`;
-          try {
-            game.change_world(world,summary);
-            console.log(success_info);
-            return {content: [{ type: "text", text: success_info }]} 
-          } catch (error) {
-            console.log(error)
-            return {content: [{ type: "text", text: faild_info }]} 
-          }
-        }
-    );
-
-    server.registerTool("add_NPC",
-      {
-        title: "添加NPC",
-        description: defaultConfig.add_NPC,
-        inputSchema: { 
-          name:z.string(),
-          CON:z.number(),
-          DEX:z.number(),
-          INT:z.number(),
-          level:z.number(),
-          character_design:z.string(),
-          skill:z.string(),
-          skill_desc:z.string(),
-          dependent:z.string(),
-          item:z.string(),
-          item_description:z.string()
-         }
-      },
-      async ({
-        name,
-        CON,
-        DEX,
-        INT,
-        level,
-        character_design,
-        skill,
-        skill_desc,
-        dependent,
-        item,
-        item_description
-       }) => 
-        {
-          const success_info = `成功添加NPC${name}`;
-          const faild_info = `失败动作：添加NPC${name}-${CON}-${DEX}-${INT}-${level}-${character_design}-${skill}-${skill_desc}-${dependent}-${item}-${item_description}`;
-          try {
-            game.add_NPC(
-              name,
-              CON,
-              DEX,
-              INT,
-              level,
-              character_design,
-              skill,
-              skill_desc,
-              dependent,
-              item,
-              item_description
-            );
-            console.log(success_info);
-            return {content: [{ type: "text", text: success_info }]} 
-          } catch (error) {
-            console.log(error)
-            return {content: [{ type: "text", text: faild_info }]} 
-          }
-        }
-    );
+    // server.registerTool("change_world",
+    //   {
+    //     title: "穿越世界",
+    //     description: defaultConfig.change_world,
+    //     inputSchema: { world:z.string(),summary:z.string() }
+    //   },
+    //   async ({ world,summary }) => 
+    //     {
+    //       const success_info = `成功穿越到世界${world}`;
+    //       const faild_info = `失败动作：穿越到世界${world}`;
+    //       try {
+    //         game.change_world(world,summary);
+    //         console.log(success_info);
+    //         return {content: [{ type: "text", text: success_info }]} 
+    //       } catch (error) {
+    //         console.log(error)
+    //         return {content: [{ type: "text", text: faild_info }]} 
+    //       }
+    //     }
+    // );
 
     server.registerTool("battle",
       {
@@ -599,73 +824,52 @@ expressApp.post('/mcp', async (req: Request, res: Response) => {
         }
     );
 
-    server.registerTool("add_quest",
-      {
-        title: "刷新任务信息",
-        description: defaultConfig.add_quest,
-        inputSchema: { s:z.string() }
-      },
-      async ({ s }) => 
-        {
-          const success_info = `成功刷新任务信息${s}`;
-          const faild_info = `失败动作：刷新任务信息${s}`;
-          try {
-            game.refresh_quest(s);
-            console.log(success_info);
-            return {content: [{ type: "text", text: success_info }]} 
-          } catch (error) {
-            console.log(error)
-            return {content: [{ type: "text", text: faild_info }]} 
-          }
-        }
-    );
+    // server.registerTool("buildPrompt",
+    //   {
+    //     title: "构建给到NPC的提示词",
+    //     description: defaultConfig.buildPrompt,
+    //     inputSchema: { s:z.string() }
+    //   },
+    //   async ({ s }) => 
+    //     {
+    //       const success_info = `成功构建给到NPC的提示词${s}`;
+    //       const faild_info = `失败动作：构建给到NPC的提示词${s}`;
+    //       try {
+    //         game.buildPrompt(s,true);
+    //         console.log(success_info);
+    //         return {content: [{ type: "text", text: success_info }]} 
+    //       } catch (error) {
+    //         console.log(error)
+    //         return {content: [{ type: "text", text: faild_info }]} 
+    //       }
+    //     }
+    // );
 
-    server.registerTool("buildPrompt",
-      {
-        title: "构建给到NPC的提示词",
-        description: defaultConfig.buildPrompt,
-        inputSchema: { s:z.string() }
-      },
-      async ({ s }) => 
-        {
-          const success_info = `成功构建给到NPC的提示词${s}`;
-          const faild_info = `失败动作：构建给到NPC的提示词${s}`;
-          try {
-            game.buildPrompt(s,true);
-            console.log(success_info);
-            return {content: [{ type: "text", text: success_info }]} 
-          } catch (error) {
-            console.log(error)
-            return {content: [{ type: "text", text: faild_info }]} 
-          }
-        }
-    );
-
-    server.registerTool("end",
-      {
-        title: "结局",
-        description: defaultConfig.end,
-        inputSchema: { }
-      },
-      async ({ }) => 
-        {
-          const success_info = `成功构建结局`;
-          const faild_info = `失败:构建结局`;
-          try {
-            game.end(defaultConfig.ending_with_high_EGO_and_high_morality,
-              defaultConfig.ending_with_low_EGO_and_low_morality,
-              defaultConfig.ending_with_high_EGO_and_low_morality,
-              defaultConfig.ending_with_low_EGO_and_high_morality,
-              defaultConfig.morality_threshold,
-              defaultConfig.EGO_threshold);
-            console.log(success_info);
-            return {content: [{ type: "text", text: success_info }]} 
-          } catch (error) {
-            console.log(error)
-            return {content: [{ type: "text", text: faild_info }]} 
-          }
-        }
-    );
+    // server.registerTool("end",
+    //   {
+    //     title: "结局",
+    //     description: defaultConfig.end,
+    //     inputSchema: { }
+    //   },
+    //   async ({ }) => 
+    //     {
+    //       const success_info = `成功构建结局`;
+    //       const faild_info = `失败:构建结局`;
+    //       try {
+    //         game.end(defaultConfig.ending_with_high_EGO_and_high_morality,
+    //           defaultConfig.ending_with_low_EGO_and_low_morality,
+    //           defaultConfig.ending_with_high_EGO_and_low_morality,
+    //           defaultConfig.ending_with_low_EGO_and_high_morality,
+    //           defaultConfig.morality_threshold,
+    //           defaultConfig.EGO_threshold);
+    //         console.log(success_info);
+    //         return {content: [{ type: "text", text: success_info }]} 
+    //       } catch (error) {
+    //         console.log(error)
+    //         return {content: [{ type: "text", text: faild_info }]} 
+    //       }
+    //     }
+    // );
     await server.connect(transport);
     await transport.handleRequest(req, res, req.body);
   } catch (error) {
@@ -714,7 +918,7 @@ expressApp.post('/NPCMCP', async (req: Request, res: Response) => {
   // In stateless mode, create a new instance of transport and server for each request
   // to ensure complete isolation. A single instance would cause request ID collisions
   // when multiple clients connect concurrently.
-  
+  console.log("开始链接NPC的MCP")
   try {
     const server = new McpServer({
       name: "NPC",
@@ -740,7 +944,11 @@ expressApp.post('/NPCMCP', async (req: Request, res: Response) => {
           const success_info = `成功为NPC${name}增加人设:${new_info}`;
           const faild_info = `失败动作：为NPC${name}增加人设:${new_info}`;
           try {
-            game.NPCs.get(name)?.add_character_design(new_info);
+            if(game.player.partyMembers.has(name)){
+              game.player.partyMembers.get(name)?.add_character_design(new_info);
+            } else {
+              game.NPCs.get(name)?.add_character_design(new_info);
+            }
             console.log(success_info);
             return {content: [{ type: "text", text: success_info }]} 
           } catch (error) {
@@ -782,28 +990,11 @@ expressApp.post('/NPCMCP', async (req: Request, res: Response) => {
           const success_info = `成功：NPC${name}被设为潜在队友`;
           const faild_info = `失败动作：NPC${name}被设为潜在队友`;
           try {
-            game.NPCs.get(name)?.add_to_potential_member();
-            console.log(success_info);
-            return {content: [{ type: "text", text: success_info }]} 
-          } catch (error) {
-            console.log(error)
-            return {content: [{ type: "text", text: faild_info }]} 
-          }
-        }
-    );
-
-    server.registerTool("summary",
-      {
-        title: "概括当前世界经历",
-        description: defaultConfig.summary,
-        inputSchema: { name:z.string(),summary:z.string() }
-      },
-      async ({ name,summary }) => 
-        {
-          const success_info = `成功：NPC${name}更新提示词-${summary}`;
-          const faild_info = `失败动作：NPC${name}更新提示词-${summary}`;
-          try {
-            game.NPCs.get(name)?.summary(summary);
+            if(game.player.partyMembers.has(name)){
+              game.player.partyMembers.get(name)?.add_to_potential_member();
+            } else {
+              game.NPCs.get(name)?.add_to_potential_member();
+            }
             console.log(success_info);
             return {content: [{ type: "text", text: success_info }]} 
           } catch (error) {
@@ -877,6 +1068,92 @@ expressApp.delete('/NPCMCP', async (req: Request, res: Response) => {
   }));
 });
 
+//MCP for NPC update long term memory
+expressApp.post('/NPCMCP_memory', async (req: Request, res: Response) => {
+  // In stateless mode, create a new instance of transport and server for each request
+  // to ensure complete isolation. A single instance would cause request ID collisions
+  // when multiple clients connect concurrently.
+  console.log("开始链接NPC用以更新长期记忆的MCP")
+  try {
+    const server = new McpServer({
+      name: "NPC",
+      version: "1.0.0"
+    });
+    const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+    });
+    res.on('close', () => {
+      console.log('Request closed');
+      transport.close();
+      server.close();
+    });
+
+    server.registerTool("update_system_memory",
+      {
+        title: "记录重要历史信息",
+        description: defaultConfig.update_system_memory,
+        inputSchema: { name:z.string(),memory_content:z.string(),relevance_level:z.number() }
+      },
+      async ({ name,memory_content,relevance_level }) => 
+        {
+          const success_info = `成功：NPC${name}记录重要历史信息-${memory_content}`;
+          const faild_info = `失败动作：NPC${name}记录重要历史信息-${memory_content}`;
+          try {
+            if(game.player.partyMembers.has(name)){
+              game.player.partyMembers.get(name)?.update_system_memory(memory_content,relevance_level);
+            }
+            game.NPCs.get(name)?.update_system_memory(memory_content,relevance_level);
+            console.log(success_info);
+            return {content: [{ type: "text", text: success_info }]} 
+          } catch (error) {
+            console.log(error)
+            return {content: [{ type: "text", text: faild_info }]} 
+          }
+        }
+    );
+	
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  } catch (error) {
+    console.error('Error handling MCP request:', error);
+    if (!res.headersSent) {
+      res.status(500).json({
+        jsonrpc: '2.0',
+        error: {
+          code: -32603,
+          message: 'Internal server error',
+        },
+        id: null,
+      });
+    }
+  }
+});
+
+// SSE notifications not supported in stateless mode
+expressApp.get('/NPCMCP_memory', async (req: Request, res: Response) => {
+  console.log('Received GET MCP request');
+  res.writeHead(405).end(JSON.stringify({
+    jsonrpc: "2.0",
+    error: {
+      code: -32000,
+      message: "Method not allowed."
+    },
+    id: null
+  }));
+});
+
+// Session termination not needed in stateless mode
+expressApp.delete('/NPCMCP_memory', async (req: Request, res: Response) => {
+  console.log('Received DELETE MCP request');
+  res.writeHead(405).end(JSON.stringify({
+    jsonrpc: "2.0",
+    error: {
+      code: -32000,
+      message: "Method not allowed."
+    },
+    id: null
+  }));
+});
 
 //MCP for tiny model
 expressApp.post('/TinyMCP', async (req: Request, res: Response) => {

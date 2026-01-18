@@ -11,6 +11,22 @@
             characterData != undefined &&
             (characterData.type == 'npc' || characterData.type == 'party')
           "
+          class="respond-checkbox"
+        >
+          <input
+            id="respondToPlayer"
+            v-model="characterData.should_public_response"
+            type="checkbox"
+            :disabled="isChatting"
+            @click="set_public_active"
+          />
+          <label for="respondToPlayer">是否回应玩家行为</label>
+        </div>
+        <div
+          v-show="
+            characterData != undefined &&
+            (characterData.type == 'npc' || characterData.type == 'party')
+          "
           class="npc-dialogue"
         >
           {{ npcDialogue }}
@@ -174,6 +190,24 @@ async function toggleSkillBinding(skill: Skill) {
     await update_NPC_cards()
   } catch (error) {
     console.error('切换技能绑定状态失败:', error)
+  }
+}
+
+// 设置是否要公开对话
+async function set_public_active() {
+  try {
+    const port = store.port
+    const mcp_server = store.MCP_Server
+    await fetch(`http://${mcp_server}:${port}/game/change_public_response_status`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ name: characterData.value.name })
+    })
+    await update_NPC_cards()
+  } catch (error) {
+    console.error('公开对话失败:', error)
   }
 }
 
@@ -471,5 +505,42 @@ const closeProfile = () => {
 
 .UserInput_for_characters:disabled::placeholder {
   color: rgba(255, 255, 255, 0.3);
+}
+
+.respond-checkbox {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 10px;
+  padding: 8px 12px;
+  background: rgba(241, 196, 15, 0.1);
+  border-radius: 6px;
+  border: 1px solid rgba(241, 196, 15, 0.3);
+}
+
+.respond-checkbox input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-right: 8px;
+  cursor: pointer;
+  accent-color: #f1c40f;
+}
+
+.respond-checkbox input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.respond-checkbox label {
+  color: #f1c40f;
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+
+.respond-checkbox:has(input:checked) {
+  background: rgba(241, 196, 15, 0.2);
+  border-color: #f1c40f;
 }
 </style>

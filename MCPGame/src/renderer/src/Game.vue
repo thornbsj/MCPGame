@@ -19,6 +19,7 @@
           :type="npc.type"
           :can_be_recruited="npc.can_be_recruited"
           :disabled="action_disable"
+          :should_public_response="npc.should_public_response"
         />
       </div>
       <div class="NPCs">
@@ -39,6 +40,7 @@
           :type="npc.type"
           :can_be_recruited="npc.can_be_recruited"
           :disabled="action_disable"
+          :should_public_response="npc.should_public_response"
         />
       </div>
     </ElHeader>
@@ -59,9 +61,8 @@
                 v-for="(line, lineIndex) in getDisplayLines(record)"
                 :key="lineIndex"
                 class="history-line"
-              >
-                {{ line }}
-              </div>
+                v-html="parseHtml(line)"
+              ></div>
             </template>
             <template v-else>
               <!-- 处理解析后的记录（包含 NPC_respond 标签） -->
@@ -85,10 +86,10 @@
                       'history-line': segment.type === 'text',
                       'NPC-respond': segment.type === 'npc_respond',
                       'history-image-container': segment.type === 'image'
-                    }"
-                  >
-                    {{ line }}
-                  </div>
+                    }
+                    "
+                    v-html="parseHtml(line)"
+                  ></div>
                 </template>
               </div>
             </template>
@@ -109,9 +110,8 @@
                   'NPC-respond': current_type === 'npc_respond',
                   'history-image-container': current_type === 'image'
                 }"
-              >
-                {{ line }}
-              </div>
+                v-html="parseHtml(line)"
+              ></div>
             </template>
           </div>
         </div>
@@ -149,6 +149,7 @@
             :type="npc.type"
             :can_be_recruited="npc.can_be_recruited"
             :disabled="true"
+            :should_public_response="npc.should_public_response"
           />
         </div>
         <div class="refresh">
@@ -239,9 +240,12 @@ const Command_dialogue = inject('Command_dialogue') as (
 ) => Promise<void>
 
 const public_talk = inject('public_talk') as (ipt: string) => Promise<void>
+const isEnd = inject('isEnd') as () => Promise<boolean>
 
 const send_info = async () => {
-  if (userInput.value.length == 0) {
+  const endStatus = await isEnd()
+  if (userInput.value.length == 0 || endStatus) {
+    userInput.value = ''
     return
   }
   action_disable.value = true
@@ -252,7 +256,7 @@ const send_info = async () => {
       await public_talk(userInput.value)
     }
 
-    userInput.value = ''
+    //userInput.value = ''
     await currentBackground()
   } catch (error) {
     console.log(error)
@@ -315,6 +319,13 @@ const currentTypingIndex = ref(0)
 const currentLineIndex = ref(0)
 const current_type = ref('')
 const typingTimer = ref<NodeJS.Timeout | null>(null)
+
+const parseHtml = (html) => {
+  // 如果字符串包含 HTML 实体，先解码
+  const textarea = document.createElement('textarea')
+  textarea.innerHTML = html
+  return textarea.value
+}
 
 // 逐字输出函数 - 修改为处理多行
 // 修改逐字输出函数以处理 NPC_respond 标签
@@ -431,12 +442,13 @@ const finishTyping = () => {
   })
 }
 // 处理消息队列
-const processMessageQueue = () => {
+const processMessageQueue = async () => {
   if (isProcessing.value) {
     return
   }
   if (messageQueue.value.length == 0) {
     action_disable.value = false
+    userInput.value = ''
     return
   }
 
@@ -561,7 +573,8 @@ export default defineComponent({
 
 /* 文本信息区域 */
 .text-infos {
-  flex: 0 0 70%;
+  flex: 0 0 69%;
+  margin-right: 1%;
   display: flex;
   flex-direction: column;
   background: var(--panel-bg);
@@ -588,7 +601,7 @@ export default defineComponent({
   scrollbar-width: thin;
   scrollbar-color: rgba(124, 77, 255, 0.5) rgba(255, 255, 255, 0.2);
   overflow: auto;
-  line-height: 2;
+  line-height: 1.2;
 }
 
 /* 自定义滚动条样式（Webkit浏览器） */
@@ -640,7 +653,7 @@ export default defineComponent({
 }
 
 .ButtonInfos {
-  flex: 0 0 30%;
+  flex: 0 0 26%;
   display: flex;
   flex-direction: column;
   background: var(--panel-bg);

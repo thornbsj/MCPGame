@@ -5,6 +5,31 @@ import icon from '../../resources/icon.png?asset'
 import * as fs from 'fs/promises'
 //import * as path from 'path'
 
+const getPortFromArgs = (): number => {
+  // Electron 的参数结构：
+  // 0: electron.exe 路径 (或 node.exe)
+  // 1: 主脚本路径
+  // 2+: 用户参数
+  const args = process.argv.slice(2)
+
+  console.log('All Paras:', process.argv)
+  console.log('User Paras:', args)
+
+  if (process.argv.length > 0) {
+    const port = parseInt(process.argv[1])
+    if (!isNaN(port) && port > 0 && port < 65536) {
+      console.log(`从命令行获取到端口：${port}`)
+      return port
+    }
+  }
+
+  console.log('使用默认端口：3001')
+  return 3001
+}
+
+// 立即获取并存储端口
+const CLIENT_PORT = getPortFromArgs()
+
 function createWindow(): void {
   // Create the browser window.
   const mainWindow = new BrowserWindow({
@@ -20,6 +45,7 @@ function createWindow(): void {
       sandbox: false
     }
   })
+  //mainWindow.webContents.openDevTools()
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.maximize()
@@ -123,32 +149,10 @@ ipcMain.handle('delete-history', async (_event, index: number) => {
   }
 })
 
+// 似乎没用
 ipcMain.handle('get-port', () => {
-  // process.argv[0] 是 electron.exe 的路径
-  // process.argv[1] 是 main.js 的路径
-  // 用户参数从 process.argv[2] 开始
-  const args = process.argv.slice(2)
-
-  console.log('所有命令行参数:', process.argv)
-  console.log('用户传递的参数:', args)
-  try {
-    if (args.length > 0) {
-      const port = parseInt(args[0])
-      if (!isNaN(port)) {
-        console.log(`成功获取客户端端口：${port}`)
-        return port
-      }
-    } else {
-      console.log(`使用默认端口`)
-      return 3001
-    }
-  } catch (error) {
-    console.log(error)
-  }
-
-  // 默认端口
-  console.log(`使用默认端口`)
-  return 3001
+  console.log(CLIENT_PORT)
+  return CLIENT_PORT
 })
 
 // This method will be called when Electron has finished

@@ -19,11 +19,19 @@ App.post('/update_settings', async (req, res) => {
     const { json_string } = req.body;
     const json_res = JSON.parse(json_string)
     const msgs:Message[] = []
+    const world_msgs:Message[] = []
+
     for(const msg of json_res.history){
         msgs.push(
             new Message(msg.role,msg.content)
         )
     }
+
+    for(const msg of json_res.world_history){
+      world_msgs.push(
+          new Message(msg.role,msg.content)
+      )
+  }
 
     settings.baseurl=json_res.baseurl
     settings.apikey=json_res.apikey
@@ -43,7 +51,13 @@ App.post('/update_settings', async (req, res) => {
     settings.MCP_Server=json_res.MCP_Server
     settings.port=json_res.port
     settings.history=msgs
+    settings.world_history=world_msgs
     settings.display_history=[]
+
+    settings.window_for_NPC = parseInt(json_res.window_for_NPC)
+    settings.window_for_NPC_Dialogue = parseInt(json_res.window_for_NPC_Dialogue)
+    settings.window_for_WorldView = parseInt(json_res.window_for_WorldView)
+    settings.window_for_command = parseInt(json_res.window_for_command)
     
     res.status(200).json({ message: "同步设置成功" });
   } catch (error) {
@@ -68,6 +82,7 @@ App.post('/Command_dialogue', async (req, res) => {
     // }
     res.status(200).json({ 
         history: settings.history.map(msg => JSON.parse(msg.toJson())),
+        world_history: settings.world_history.map(msg => JSON.parse(msg.toJson())),
         display_history: settings.display_history
      });
   } catch (error) {
@@ -183,14 +198,16 @@ async function startServer(port: number = 3000, maxAttempts: number = 1000): Pro
 let port_begin = 3001
 let maxAttempts = 1000
 try{
-  const configPath: string = join(__dirname, '.', 'config', 'config.ini');
+  const execDir = join(process.execPath, '..');
+  const configPath = join(execDir, 'config', 'config.ini');
+  console.log(`尝试在${configPath}下寻找配置文件`)
   const configContent = readFileSync(configPath, 'utf-8');
   const rawConfig = parse(configContent);
 
   port_begin = parseInt(rawConfig.server.port) || 3000,
   maxAttempts = rawConfig.server.maxAttempts || 1000
 }catch(error){
-  console.warn('配置文件未找到或格式错误，使用默认配置');
+  console.warn(`配置文件未找到或格式错误，使用默认配置`);
 }
 
 startServer(port_begin,maxAttempts)
