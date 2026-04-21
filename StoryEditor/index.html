@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MCPGame 故事编辑器</title>
+<style>
+/* ─── Reset & Base ─────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #0f1117;
+  --bg2: #161b22;
+  --bg3: #1e2531;
+  --border: #30363d;
+  --accent: #58a6ff;
+  --accent2: #3fb950;
+  --warn: #d29922;
+  --danger: #f85149;
+  --text: #c9d1d9;
+  --text2: #8b949e;
+  --radius: 8px;
+  --shadow: 0 4px 16px rgba(0,0,0,.5);
+}
+body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px; line-height: 1.6; min-height: 100vh; }
+
+/* ─── Layout ───────────────────────────────────── */
+#app { display: flex; flex-direction: column; height: 100vh; }
+
+/* ─── Topbar ───────────────────────────────────── */
+#topbar {
+  background: var(--bg2); border-bottom: 1px solid var(--border);
+  padding: 10px 20px; display: flex; align-items: center; gap: 12px;
+  flex-shrink: 0; user-select: none;
+}
+#topbar h1 { font-size: 16px; font-weight: 600; color: var(--accent); flex: 1; }
+.btn {
+  padding: 6px 14px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--bg3); color: var(--text); cursor: pointer; font-size: 13px;
+  transition: background .15s, border-color .15s;
+}
+.btn:hover { background: #2d333b; border-color: var(--accent); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #0d1117; font-weight: 600; }
+.btn-primary:hover { background: #79c0ff; border-color: #79c0ff; }
+.btn-success { background: var(--accent2); border-color: var(--accent2); color: #0d1117; font-weight: 600; }
+.btn-success:hover { background: #56d364; border-color: #56d364; }
+.btn-warn { background: var(--warn); border-color: var(--warn); color: #0d1117; font-weight: 600; }
+.btn-warn:hover { background: #e3b341; }
+.btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
+.btn-danger:hover { background: #ff7b72; }
+.btn-sm { padding: 3px 10px; font-size: 12px; }
+
+/* ─── Tab Bar ──────────────────────────────────── */
+#tabs {
+  background: var(--bg2); border-bottom: 1px solid var(--border);
+  display: flex; gap: 0; flex-shrink: 0;
+}
+.tab {
+  padding: 10px 20px; cursor: pointer; font-size: 13px; color: var(--text2);
+  border-bottom: 2px solid transparent; transition: color .15s, border-color .15s;
+  user-select: none;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* ─── Main Content ─────────────────────────────── */
+#content { flex: 1; overflow: hidden; display: flex; }
+.panel { display: none; flex: 1; overflow: hidden; }
+.panel.active { display: flex; flex-direction: column; }
+
+/* ─── Scrollable area ──────────────────────────── */
+.scroll-area { flex: 1; overflow-y: auto; padding: 20px; }
+.scroll-area::-webkit-scrollbar { width: 6px; }
+.scroll-area::-webkit-scrollbar-track { background: transparent; }
+.scroll-area::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* ─── Cards ────────────────────────────────────── */
+.card {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius); margin-bottom: 16px; overflow: hidden;
+}
+.card-header {
+  padding: 12px 16px; background: var(--bg3); display: flex;
+  align-items: center; gap: 8px; cursor: pointer; user-select: none;
+}
+.card-header:hover { background: #252c38; }
+.card-title { font-weight: 600; flex: 1; }
+.card-badge {
+  font-size: 11px; padding: 2px 8px; border-radius: 12px;
+  background: var(--bg); color: var(--text2); border: 1px solid var(--border);
+}
+.card-body { padding: 16px; display: block; }
+.card-body.collapsed { display: none; }
+.chevron { transition: transform .2s; display: inline-block; }
+.collapsed-header .chevron { transform: rotate(-90deg); }
+
+/* ─── Form elements ────────────────────────────── */
+.form-row { margin-bottom: 12px; }
+.form-row label { display: block; font-size: 12px; color: var(--text2); margin-bottom: 4px; }
+.form-row input[type=text], .form-row input[type=number], .form-row textarea, .form-row select {
+  width: 100%; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: var(--radius); color: var(--text); padding: 8px 10px; font-size: 13px;
+  font-family: inherit; resize: vertical; transition: border-color .15s;
+}
+.form-row input:focus, .form-row textarea:focus, .form-row select:focus {
+  outline: none; border-color: var(--accent);
+}
+.form-row textarea { min-height: 80px; font-family: 'Cascadia Code', 'Consolas', monospace; font-size: 12px; }
+.form-row textarea.tall { min-height: 160px; }
+.form-row textarea.mono-lg { min-height: 220px; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+.checkbox-row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.checkbox-row input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
+.checkbox-row label { font-size: 13px; color: var(--text); }
+
+/* ─── Dialogue list ────────────────────────────── */
+.dlg-list { display: flex; flex-direction: column; gap: 8px; }
+.dlg-item {
+  background: var(--bg3); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 10px;
+}
+.dlg-item-header { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.dlg-item-header span { font-size: 12px; color: var(--text2); flex: 1; }
+.dlg-item textarea { width: 100%; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 4px; color: var(--text); padding: 6px 8px; font-size: 12px;
+  font-family: 'Cascadia Code', 'Consolas', monospace; min-height: 90px; resize: vertical; }
+.dlg-item textarea:focus { outline: none; border-color: var(--accent); }
+
+/* ─── Stage list ───────────────────────────────── */
+.stage-list { display: flex; flex-direction: column; gap: 10px; }
+.stage-item {
+  background: var(--bg3); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 12px;
+}
+.stage-item-header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.stage-num { background: var(--accent); color: #0d1117; border-radius: 50%;
+  width: 22px; height: 22px; display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 700; flex-shrink: 0; }
+
+/* ─── World map editor ─────────────────────────── */
+.map-list { display: flex; flex-direction: column; gap: 6px; }
+.map-item { display: flex; align-items: center; gap: 8px; }
+.map-item input { flex: 1; background: var(--bg3); border: 1px solid var(--border);
+  border-radius: 4px; color: var(--text); padding: 6px 8px; font-size: 13px; }
+.map-item input:focus { outline: none; border-color: var(--accent); }
+.map-arrow { color: var(--text2); font-size: 16px; }
+
+/* ─── Sidebar layout for NPC & World ──────────────*/
+.split-layout { display: flex; gap: 0; flex: 1; overflow: hidden; }
+.split-sidebar {
+  width: 220px; flex-shrink: 0; background: var(--bg2);
+  border-right: 1px solid var(--border); display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.split-sidebar-header {
+  padding: 12px 14px; background: var(--bg3); border-bottom: 1px solid var(--border);
+  font-size: 12px; color: var(--text2); display: flex; align-items: center;
+}
+.split-sidebar-header span { flex: 1; }
+.sidebar-list { flex: 1; overflow-y: auto; }
+.sidebar-item {
+  padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--border);
+  font-size: 13px; transition: background .12s; display: flex; align-items: center; gap: 6px;
+}
+.sidebar-item:hover { background: var(--bg3); }
+.sidebar-item.active { background: #1f3244; color: var(--accent); }
+.sidebar-item-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-item-badge { font-size: 10px; color: var(--text2); }
+.split-main { flex: 1; overflow-y: auto; padding: 20px; }
+
+/* ─── Toast ────────────────────────────────────── */
+#toast-container {
+  position: fixed; top: 20px; right: 20px; z-index: 9999;
+  display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+}
+.toast {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 12px 16px; min-width: 260px;
+  font-size: 13px; box-shadow: var(--shadow); animation: slideIn .2s ease;
+  pointer-events: all;
+}
+.toast.success { border-left: 3px solid var(--accent2); }
+.toast.error { border-left: 3px solid var(--danger); }
+.toast.warn { border-left: 3px solid var(--warn); }
+.toast.info { border-left: 3px solid var(--accent); }
+@keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: translateX(0); } }
+
+/* ─── Validation panel ─────────────────────────── */
+#val-results { margin-top: 12px; }
+.val-error { color: var(--danger); font-size: 13px; padding: 4px 0; }
+.val-ok { color: var(--accent2); font-size: 13px; padding: 4px 0; }
+
+/* ─── Loading overlay ──────────────────────────── */
+#loading {
+  position: fixed; inset: 0; background: rgba(0,0,0,.6);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 9998; font-size: 15px; color: var(--accent);
+}
+#loading.hidden { display: none; }
+.spinner {
+  width: 32px; height: 32px; border: 3px solid var(--border);
+  border-top-color: var(--accent); border-radius: 50%;
+  animation: spin .7s linear infinite; margin-right: 12px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ─── Section title ────────────────────────────── */
+.section-title {
+  font-size: 15px; font-weight: 600; margin-bottom: 16px;
+  display: flex; align-items: center; gap: 8px;
+}
+.section-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+/* ─── Misc ─────────────────────────────────────── */
+.text-muted { color: var(--text2); font-size: 12px; }
+.divider { height: 1px; background: var(--border); margin: 16px 0; }
+.empty-hint { color: var(--text2); font-size: 13px; text-align: center; padding: 40px 0; }
+.flex-gap { display: flex; gap: 8px; flex-wrap: wrap; }
+.mt-8 { margin-top: 8px; }
+.mt-16 { margin-top: 16px; }
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- ─── Top Bar ──────────────────────────────────── -->
+<div id="topbar">
+  <h1>⚙ MCPGame 故事编辑器</h1>
+  <span id="status-indicator" class="text-muted">未加载</span>
+  <button class="btn btn-primary" onclick="loadAll()">⬇ 加载配置</button>
+  <button class="btn btn-warn" onclick="validateAll()">✔ 验证</button>
+  <button class="btn btn-success" onclick="saveAll()">💾 保存到 MCP_Server</button>
+  <button class="btn btn-danger" onclick="restoreBackup()">↩ 恢复备份</button>
+</div>
+
+<!-- ─── Tabs ─────────────────────────────────────── -->
+<div id="tabs">
+  <div class="tab active" onclick="switchTab('npc')">NPC 配置</div>
+  <div class="tab" onclick="switchTab('world')">世界配置</div>
+  <div class="tab" onclick="switchTab('config')">全局配置</div>
+  <div class="tab" onclick="switchTab('validate')">验证结果</div>
+</div>
+
+<!-- ─── Content ──────────────────────────────────── -->
+<div id="content">
+
+  <!-- ══ NPC Panel ══════════════════════════════════ -->
+  <div id="panel-npc" class="panel active">
+    <div class="split-layout">
+      <div class="split-sidebar">
+        <div class="split-sidebar-header">
+          <span>NPC 列表</span>
+          <button class="btn btn-sm btn-success" onclick="addNPC()">+ 新增</button>
+        </div>
+        <div class="sidebar-list" id="npc-sidebar"></div>
+      </div>
+      <div class="split-main" id="npc-editor">
+        <div class="empty-hint">← 选择左侧 NPC 进行编辑，或点击「新增」</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ World Panel ════════════════════════════════ -->
+  <div id="panel-world" class="panel">
+    <div class="split-layout">
+      <div class="split-sidebar">
+        <div class="split-sidebar-header">
+          <span>世界列表</span>
+          <button class="btn btn-sm btn-success" onclick="addWorld()">+ 新增</button>
+        </div>
+        <div class="sidebar-list" id="world-sidebar"></div>
+      </div>
+      <div class="split-main" id="world-editor">
+        <div class="empty-hint">← 选择左侧世界进行编辑，或点击「新增」</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ Config Panel ═══════════════════════════════ -->
+  <div id="panel-config" class="panel">
+    <div class="scroll-area" id="config-editor">
+      <div class="empty-hint">请先加载配置</div>
+    </div>
+  </div>
+
+  <!-- ══ Validate Panel ════════════════════════════ -->
+  <div id="panel-validate" class="panel">
+    <div class="scroll-area">
+      <div class="section-title">配置验证</div>
+      <p class="text-muted">点击「验证」按钮检查所有配置的完整性，确保能够正常生成 TypeScript 文件。</p>
+      <div id="val-results"><div class="empty-hint">暂无验证结果</div></div>
+    </div>
+  </div>
+
+</div><!-- /#content -->
+</div><!-- /#app -->
+
+<!-- ─── Toast container ──────────────────────────── -->
+<div id="toast-container"></div>
+
+<!-- ─── Loading overlay ──────────────────────────── -->
+<div id="loading" class="hidden">
+  <div class="spinner"></div>
+  <span>处理中…</span>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════
+// State
+// ════════════════════════════════════════════════════
+let STATE = { npcs: [], worlds: [], config: {} };
+let selectedNPC = -1;
+let selectedWorld = -1;
+const API = 'http://localhost:3333';
+
+// ════════════════════════════════════════════════════
+// UI Utilities
+// ════════════════════════════════════════════════════
+function showLoading() { document.getElementById('loading').classList.remove('hidden'); }
+function hideLoading() { document.getElementById('loading').classList.add('hidden'); }
+
+function toast(msg, type = 'info', duration = 3500) {
+  const c = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  c.appendChild(el);
+  setTimeout(() => el.remove(), duration);
+}
+
+function setStatus(msg) {
+  document.getElementById('status-indicator').textContent = msg;
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t, i) => {
+    const names = ['npc','world','config','validate'];
+    t.classList.toggle('active', names[i] === name);
+  });
+  document.querySelectorAll('.panel').forEach(p => {
+    p.classList.toggle('active', p.id === `panel-${name}`);
+  });
+}
+
+function confirm2(msg) { return confirm(msg); }
+
+// ════════════════════════════════════════════════════
+// API calls
+// ════════════════════════════════════════════════════
+async function loadAll() {
+  showLoading();
+  try {
+    const r = await fetch(`${API}/api/load`);
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error);
+    STATE.npcs = data.npcs;
+    STATE.worlds = data.worlds;
+    STATE.config = data.config;
+    selectedNPC = -1;
+    selectedWorld = -1;
+    renderNPCSidebar();
+    renderWorldSidebar();
+    renderConfigEditor();
+    setStatus(`已加载 ${STATE.npcs.length} 个NPC · ${STATE.worlds.length} 个世界`);
+    toast('配置加载成功', 'success');
+  } catch (e) {
+    toast('加载失败: ' + e.message, 'error', 6000);
+    setStatus('加载失败');
+  } finally {
+    hideLoading();
+  }
+}
+
+async function validateAll() {
+  // 先同步编辑器到 STATE
+  syncCurrentEditors();
+  switchTab('validate');
+  showLoading();
+  try {
+    const r = await fetch(`${API}/api/validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(STATE),
+    });
+    const data = await r.json();
+    renderValidateResults(data);
+    if (data.valid) toast('验证通过，无错误', 'success');
+    else toast(`发现 ${data.errors.length} 个问题`, 'warn');
+  } catch (e) {
+    toast('验证请求失败: ' + e.message, 'error');
+  } finally {
+    hideLoading();
+  }
+}
+
+async function saveAll() {
+  syncCurrentEditors();
+  if (!confirm2('确认将当前配置写入 MCP_Server？原文件会自动备份。')) return;
+  showLoading();
+  try {
+    const r = await fetch(`${API}/api/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(STATE),
+    });
+    const data = await r.json();
+    if (!data.ok) {
+      renderValidateResults(data);
+      switchTab('validate');
+      toast('保存失败，请先修复验证错误', 'error', 5000);
+    } else {
+      toast(data.message, 'success');
+    }
+  } catch (e) {
+    toast('保存失败: ' + e.message, 'error');
+  } finally {
+    hideLoading();
+  }
+}
+
+async function restoreBackup() {
+  if (!confirm2('确认恢复最近一次备份？当前未保存的修改将丢失。')) return;
+  showLoading();
+  try {
+    const r = await fetch(`${API}/api/restore`, { method: 'POST' });
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error);
+    toast(data.message, 'success');
+    await loadAll();
+  } catch (e) {
+    toast('恢复失败: ' + e.message, 'error');
+  } finally {
+    hideLoading();
+  }
+}
+
+// ════════════════════════════════════════════════════
+// Sync current editor → STATE before save/validate
+// ════════════════════════════════════════════════════
+function syncCurrentEditors() {
+  if (selectedNPC >= 0) syncNPCEditor(selectedNPC);
+  if (selectedWorld >= 0) syncWorldEditor(selectedWorld);
+  syncConfigEditor();
+}
+
+// ════════════════════════════════════════════════════
+// Validation render
+// ════════════════════════════════════════════════════
+function renderValidateResults(data) {
+  const el = document.getElementById('val-results');
+  if (data.valid) {
+    el.innerHTML = `<div class="val-ok">✔ 验证通过，所有配置均完整，可正常生成 TypeScript 文件。</div>`;
+    return;
+  }
+  el.innerHTML = data.errors.map(e =>
+    `<div class="val-error">✗ ${escHtml(e)}</div>`
+  ).join('');
+}
+
+// ════════════════════════════════════════════════════
+// NPC Panel
+// ════════════════════════════════════════════════════
+function renderNPCSidebar() {
+  const el = document.getElementById('npc-sidebar');
+  el.innerHTML = STATE.npcs.map((npc, i) => `
+    <div class="sidebar-item ${i === selectedNPC ? 'active' : ''}" onclick="selectNPC(${i})">
+      <span class="sidebar-item-name">${escHtml(npc.name || npc.varName)}</span>
+      <span class="sidebar-item-badge">${escHtml(npc.identity || '')}</span>
+    </div>
+  `).join('');
+}
+
+function selectNPC(i) {
+  if (selectedNPC >= 0) syncNPCEditor(selectedNPC);
+  selectedNPC = i;
+  renderNPCSidebar();
+  renderNPCEditor(i);
+}
+
+function addNPC() {
+  if (selectedNPC >= 0) syncNPCEditor(selectedNPC);
+  const idx = STATE.npcs.length + 1;
+  STATE.npcs.push({
+    varName: `new_npc_${idx}`,
+    name: '',
+    identity: '',
+    presets: '',
+    preset_dialogue: [''],
+  });
+  selectNPC(STATE.npcs.length - 1);
+}
+
+function deleteNPC(i) {
+  if (!confirm2(`确认删除 NPC「${STATE.npcs[i].name || STATE.npcs[i].varName}」？`)) return;
+  STATE.npcs.splice(i, 1);
+  selectedNPC = -1;
+  renderNPCSidebar();
+  document.getElementById('npc-editor').innerHTML = '<div class="empty-hint">← 选择左侧 NPC 进行编辑，或点击「新增」</div>';
+}
+
+function renderNPCEditor(i) {
+  const npc = STATE.npcs[i];
+  const el = document.getElementById('npc-editor');
+  el.innerHTML = `
+    <div class="section-title">${escHtml(npc.name || '新NPC')} <span class="text-muted" style="font-size:12px;font-weight:400">${escHtml(npc.varName)}</span></div>
+
+    <div class="form-grid">
+      <div class="form-row">
+        <label>变量名 (varName) <span style="color:var(--danger)">*</span></label>
+        <input type="text" id="npc-varName" value="${escAttr(npc.varName)}" placeholder="英文变量名，如 Roland">
+      </div>
+      <div class="form-row">
+        <label>名字 (name) <span style="color:var(--danger)">*</span></label>
+        <input type="text" id="npc-name" value="${escAttr(npc.name)}" placeholder="NPC中文名">
+      </div>
+    </div>
+    <div class="form-row">
+      <label>身份 (identity) <span style="color:var(--danger)">*</span></label>
+      <input type="text" id="npc-identity" value="${escAttr(npc.identity)}" placeholder="如：教官、科学家、AI机器人">
+    </div>
+    <div class="form-row">
+      <label>人设预设 (presets) <span style="color:var(--danger)">*</span> <span class="text-muted">— 支持 Markdown</span></label>
+      <textarea id="npc-presets" class="mono-lg">${escHtml(npc.presets)}</textarea>
+    </div>
+
+    <div class="divider"></div>
+    <div class="section-title">示例对话 (preset_dialogue)</div>
+    <div class="dlg-list" id="dlg-list">
+      ${npc.preset_dialogue.map((d, di) => renderDlgItem(di, d)).join('')}
+    </div>
+    <div class="flex-gap mt-8">
+      <button class="btn btn-sm" onclick="addDialogue()">+ 新增对话</button>
+    </div>
+
+    <div class="divider"></div>
+    <div class="flex-gap">
+      <button class="btn btn-danger btn-sm" onclick="deleteNPC(${i})">删除此 NPC</button>
+    </div>
+  `;
+}
+
+function renderDlgItem(di, text) {
+  return `
+    <div class="dlg-item" id="dlg-${di}">
+      <div class="dlg-item-header">
+        <span>示例对话 ${di + 1}</span>
+        <button class="btn btn-sm btn-danger" onclick="removeDlg(${di})">删除</button>
+      </div>
+      <textarea id="dlg-text-${di}" placeholder="**玩家**：……\n**NPC**：……">${escHtml(text)}</textarea>
+    </div>
+  `;
+}
+
+function addDialogue() {
+  if (selectedNPC < 0) return;
+  const list = document.getElementById('dlg-list');
+  const di = document.querySelectorAll('.dlg-item').length;
+  const div = document.createElement('div');
+  div.innerHTML = renderDlgItem(di, '');
+  list.appendChild(div.firstElementChild);
+}
+
+function removeDlg(di) {
+  const el = document.getElementById(`dlg-${di}`);
+  if (el) el.remove();
+  // Re-index
+  document.querySelectorAll('.dlg-item').forEach((item, idx) => {
+    item.id = `dlg-${idx}`;
+    const span = item.querySelector('span');
+    if (span) span.textContent = `示例对话 ${idx + 1}`;
+    const btn = item.querySelector('button');
+    if (btn) btn.setAttribute('onclick', `removeDlg(${idx})`);
+    const ta = item.querySelector('textarea');
+    if (ta) ta.id = `dlg-text-${idx}`;
+  });
+}
+
+function syncNPCEditor(i) {
+  const npc = STATE.npcs[i];
+  const g = id => { const el = document.getElementById(id); return el ? el.value : null; };
+  if (g('npc-varName') === null) return; // editor not rendered
+  npc.varName = g('npc-varName') || npc.varName;
+  npc.name = g('npc-name') || '';
+  npc.identity = g('npc-identity') || '';
+  npc.presets = g('npc-presets') || '';
+  const dialogues = [];
+  document.querySelectorAll('[id^="dlg-text-"]').forEach(ta => {
+    dialogues.push(ta.value);
+  });
+  npc.preset_dialogue = dialogues.filter(d => d.trim() !== '');
+}
+
+// ════════════════════════════════════════════════════
+// World Panel
+// ════════════════════════════════════════════════════
+function renderWorldSidebar() {
+  const el = document.getElementById('world-sidebar');
+  el.innerHTML = STATE.worlds.map((w, i) => `
+    <div class="sidebar-item ${i === selectedWorld ? 'active' : ''}" onclick="selectWorld(${i})">
+      <span class="sidebar-item-name">${escHtml(w.world_name || w.varName)}</span>
+      <span class="sidebar-item-badge">${w.stages ? w.stages.length : 0} 阶段</span>
+    </div>
+  `).join('');
+}
+
+function selectWorld(i) {
+  if (selectedWorld >= 0) syncWorldEditor(selectedWorld);
+  selectedWorld = i;
+  renderWorldSidebar();
+  renderWorldEditor(i);
+}
+
+function addWorld() {
+  if (selectedWorld >= 0) syncWorldEditor(selectedWorld);
+  const idx = STATE.worlds.length + 1;
+  STATE.worlds.push({
+    varName: `world_setting_${idx}`,
+    world_name: '',
+    world_base_layer: '',
+    world_transition: '',
+    world_hasSpecial: false,
+    isFinal: false,
+    enemy_prompt: '',
+    stages: [{ stage: 1, quest_name: '', current_tone: '', limitation: '', NPCs: '', result: '', complete_condition: '' }],
+  });
+  selectWorld(STATE.worlds.length - 1);
+}
+
+function deleteWorld(i) {
+  if (!confirm2(`确认删除世界「${STATE.worlds[i].world_name || STATE.worlds[i].varName}」？`)) return;
+  STATE.worlds.splice(i, 1);
+  selectedWorld = -1;
+  renderWorldSidebar();
+  document.getElementById('world-editor').innerHTML = '<div class="empty-hint">← 选择左侧世界进行编辑，或点击「新增」</div>';
+}
+
+function renderWorldEditor(i) {
+  const w = STATE.worlds[i];
+  const stages = w.stages || [];
+  const el = document.getElementById('world-editor');
+  el.innerHTML = `
+    <div class="section-title">${escHtml(w.world_name || '新世界')} <span class="text-muted" style="font-size:12px;font-weight:400">${escHtml(w.varName)}</span></div>
+
+    <div class="form-grid">
+      <div class="form-row">
+        <label>变量名 (varName)</label>
+        <input type="text" id="w-varName" value="${escAttr(w.varName)}">
+      </div>
+      <div class="form-row">
+        <label>世界名 (world_name) <span style="color:var(--danger)">*</span></label>
+        <input type="text" id="w-name" value="${escAttr(w.world_name)}">
+      </div>
+    </div>
+
+    <div class="form-row">
+      <label>世界观基础设定 (world_base_layer) <span style="color:var(--danger)">*</span></label>
+      <textarea id="w-base" class="mono-lg">${escHtml(w.world_base_layer)}</textarea>
+    </div>
+    <div class="form-row">
+      <label>世界过渡描述 (world_transition) <span style="color:var(--danger)">*</span></label>
+      <textarea id="w-transition" class="tall">${escHtml(w.world_transition)}</textarea>
+    </div>
+    <div class="form-row">
+      <label>主要敌人提示词 (enemy_prompt) <span style="color:var(--danger)">*</span></label>
+      <textarea id="w-enemy" style="min-height:60px">${escHtml(w.enemy_prompt)}</textarea>
+    </div>
+    <div class="flex-gap">
+      <div class="checkbox-row">
+        <input type="checkbox" id="w-hasSpecial" ${w.world_hasSpecial ? 'checked' : ''}>
+        <label for="w-hasSpecial">world_hasSpecial（此世界有玩家特殊能力）</label>
+      </div>
+      <div class="checkbox-row" style="margin-left:16px">
+        <input type="checkbox" id="w-isFinal" ${w.isFinal ? 'checked' : ''}>
+        <label for="w-isFinal">isFinal（终焉世界）</label>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+    <div class="section-title">游戏阶段 (stages)</div>
+    <div class="stage-list" id="stage-list">
+      ${stages.map((s, si) => renderStageItem(si, s)).join('')}
+    </div>
+    <div class="flex-gap mt-8">
+      <button class="btn btn-sm" onclick="addStage()">+ 新增阶段</button>
+    </div>
+
+    <div class="divider"></div>
+    <div class="flex-gap">
+      <button class="btn btn-danger btn-sm" onclick="deleteWorld(${i})">删除此世界</button>
+    </div>
+  `;
+}
+
+function renderStageItem(si, s) {
+  return `
+    <div class="stage-item" id="stage-${si}">
+      <div class="stage-item-header">
+        <div class="stage-num">${s.stage}</div>
+        <input type="number" id="s-num-${si}" value="${s.stage}" min="1"
+          style="width:60px;background:var(--bg3);border:1px solid var(--border);border-radius:4px;color:var(--text);padding:3px 6px;">
+        <span style="flex:1;color:var(--text2);font-size:12px" id="s-qname-preview-${si}">${escHtml(s.quest_name || '（未命名阶段）')}</span>
+        <button class="btn btn-sm btn-danger" onclick="removeStage(${si})">删除</button>
+      </div>
+      <div class="form-grid">
+        <div class="form-row">
+          <label>任务名称 (quest_name)</label>
+          <input type="text" id="s-qname-${si}" value="${escAttr(s.quest_name)}"
+            oninput="document.getElementById('s-qname-preview-${si}').textContent=this.value||'（未命名阶段）'">
+        </div>
+        <div class="form-row">
+          <label>可能的 NPC (NPCs)</label>
+          <input type="text" id="s-npcs-${si}" value="${escAttr(s.NPCs)}" placeholder="如：罗兰（男性教官）,简狄（男性科学家）">
+        </div>
+      </div>
+      <div class="form-row">
+        <label>当前基调 (current_tone)</label>
+        <textarea id="s-tone-${si}" style="min-height:60px">${escHtml(s.current_tone)}</textarea>
+      </div>
+      <div class="form-row">
+        <label>阶段限制 (limitation)</label>
+        <textarea id="s-limit-${si}" style="min-height:60px">${escHtml(s.limitation)}</textarea>
+      </div>
+      <div class="form-row">
+        <label>阶段结果 (result)</label>
+        <textarea id="s-result-${si}" class="tall">${escHtml(s.result)}</textarea>
+      </div>
+      <div class="form-row">
+        <label>完成条件 (complete_condition)</label>
+        <input type="text" id="s-cond-${si}" value="${escAttr(s.complete_condition)}" placeholder="留空则由 AI 判断">
+      </div>
+    </div>
+  `;
+}
+
+function addStage() {
+  if (selectedWorld < 0) return;
+  const list = document.getElementById('stage-list');
+  const si = document.querySelectorAll('.stage-item').length;
+  const div = document.createElement('div');
+  div.innerHTML = renderStageItem(si, { stage: si + 1, quest_name: '', current_tone: '', limitation: '', NPCs: '', result: '', complete_condition: '' });
+  list.appendChild(div.firstElementChild);
+}
+
+function removeStage(si) {
+  const el = document.getElementById(`stage-${si}`);
+  if (el) el.remove();
+  reindexStages();
+}
+
+function reindexStages() {
+  document.querySelectorAll('.stage-item').forEach((item, idx) => {
+    item.id = `stage-${idx}`;
+    const numBadge = item.querySelector('.stage-num');
+    const numInput = item.querySelector(`[id^="s-num-"]`);
+    if (numBadge) numBadge.textContent = idx + 1;
+    if (numInput) { numInput.id = `s-num-${idx}`; numInput.value = idx + 1; }
+    // Re-id all sub-inputs
+    ['s-qname-', 's-npcs-', 's-tone-', 's-limit-', 's-result-', 's-cond-'].forEach(prefix => {
+      const old = item.querySelector(`[id^="${prefix}"]`);
+      if (old) old.id = prefix + idx;
+    });
+    const preview = item.querySelector('[id^="s-qname-preview-"]');
+    if (preview) preview.id = `s-qname-preview-${idx}`;
+    const btn = item.querySelector('.btn-danger');
+    if (btn) btn.setAttribute('onclick', `removeStage(${idx})`);
+    const qnameInput = item.querySelector(`#s-qname-${idx}`);
+    if (qnameInput) qnameInput.setAttribute('oninput', `document.getElementById('s-qname-preview-${idx}').textContent=this.value||'（未命名阶段）'`);
+  });
+}
+
+function syncWorldEditor(i) {
+  const w = STATE.worlds[i];
+  const g = id => { const el = document.getElementById(id); return el ? el.value : null; };
+  if (g('w-varName') === null) return;
+  w.varName = g('w-varName') || w.varName;
+  w.world_name = g('w-name') || '';
+  w.world_base_layer = g('w-base') || '';
+  w.world_transition = g('w-transition') || '';
+  w.enemy_prompt = g('w-enemy') || '';
+  const hs = document.getElementById('w-hasSpecial');
+  if (hs) w.world_hasSpecial = hs.checked;
+  const fi = document.getElementById('w-isFinal');
+  if (fi) w.isFinal = fi.checked;
+
+  const stages = [];
+  document.querySelectorAll('.stage-item').forEach((item, si) => {
+    stages.push({
+      stage: parseInt(document.getElementById(`s-num-${si}`)?.value || si + 1),
+      quest_name: document.getElementById(`s-qname-${si}`)?.value || '',
+      current_tone: document.getElementById(`s-tone-${si}`)?.value || '',
+      limitation: document.getElementById(`s-limit-${si}`)?.value || '',
+      NPCs: document.getElementById(`s-npcs-${si}`)?.value || '',
+      result: document.getElementById(`s-result-${si}`)?.value || '',
+      complete_condition: document.getElementById(`s-cond-${si}`)?.value || '',
+    });
+  });
+  w.stages = stages;
+}
+
+// ════════════════════════════════════════════════════
+// Config Panel
+// ════════════════════════════════════════════════════
+function renderConfigEditor() {
+  const cfg = STATE.config;
+  const el = document.getElementById('config-editor');
+
+  const mapRows = (cfg.world_map || []).map((p, pi) => `
+    <div class="map-item" id="map-item-${pi}">
+      <input id="map-from-${pi}" type="text" value="${escAttr(p.from)}" placeholder="源世界名">
+      <span class="map-arrow">→</span>
+      <input id="map-to-${pi}" type="text" value="${escAttr(p.to)}" placeholder="目标世界名">
+      <button class="btn btn-sm btn-danger" onclick="removeMapItem(${pi})">×</button>
+    </div>
+  `).join('');
+
+  el.innerHTML = `
+    <div class="section-title">特殊能力（玩家视角）</div>
+    <div class="form-row">
+      <label>special_prompt — 世界观Agent 使用的特殊能力说明 <span style="color:var(--danger)">*</span></label>
+      <textarea id="cfg-special" class="mono-lg">${escHtml(cfg.special_prompt || '')}</textarea>
+    </div>
+    <div class="form-row">
+      <label>special_prompt_player — 玩家感知视角说明 <span style="color:var(--danger)">*</span></label>
+      <textarea id="cfg-special-player" class="mono-lg">${escHtml(cfg.special_prompt_player || '')}</textarea>
+    </div>
+
+    <div class="divider"></div>
+    <div class="section-title">世界跳转路径 (world_map)</div>
+    <div class="text-muted" style="margin-bottom:8px">定义各世界之间的跳转顺序，按顺序执行。</div>
+    <div class="map-list" id="map-list">${mapRows}</div>
+    <div class="flex-gap mt-8">
+      <button class="btn btn-sm" onclick="addMapItem()">+ 新增跳转</button>
+    </div>
+
+    <div class="divider"></div>
+    <div class="section-title">结局阈值</div>
+    <div class="form-grid">
+      <div class="form-row">
+        <label>道德阈值 (morality_threshold) — 高/低道德的分界线</label>
+        <input type="number" id="cfg-morality" value="${cfg.morality_threshold ?? 50}" min="0" max="100">
+      </div>
+      <div class="form-row">
+        <label>自我阈值 (EGO_threshold) — 高/低EGO的分界线</label>
+        <input type="number" id="cfg-ego" value="${cfg.EGO_threshold ?? 25}" min="0" max="100">
+      </div>
+    </div>
+
+    <div class="divider"></div>
+    <div class="section-title">四种结局文本</div>
+    <div class="form-row">
+      <label>高EGO + 高道德 <span style="color:var(--danger)">*</span></label>
+      <textarea id="cfg-e1" class="tall">${escHtml(cfg.ending_with_high_EGO_and_high_morality || '')}</textarea>
+    </div>
+    <div class="form-row">
+      <label>低EGO + 低道德 <span style="color:var(--danger)">*</span></label>
+      <textarea id="cfg-e2" class="tall">${escHtml(cfg.ending_with_low_EGO_and_low_morality || '')}</textarea>
+    </div>
+    <div class="form-row">
+      <label>高EGO + 低道德 <span style="color:var(--danger)">*</span></label>
+      <textarea id="cfg-e3" class="tall">${escHtml(cfg.ending_with_high_EGO_and_low_morality || '')}</textarea>
+    </div>
+    <div class="form-row">
+      <label>低EGO + 高道德 <span style="color:var(--danger)">*</span></label>
+      <textarea id="cfg-e4" class="mono-lg">${escHtml(cfg.ending_with_low_EGO_and_high_morality || '')}</textarea>
+    </div>
+  `;
+}
+
+function addMapItem() {
+  const list = document.getElementById('map-list');
+  const pi = document.querySelectorAll('.map-item').length;
+  const div = document.createElement('div');
+  div.innerHTML = `
+    <div class="map-item" id="map-item-${pi}">
+      <input id="map-from-${pi}" type="text" value="" placeholder="源世界名">
+      <span class="map-arrow">→</span>
+      <input id="map-to-${pi}" type="text" value="" placeholder="目标世界名">
+      <button class="btn btn-sm btn-danger" onclick="removeMapItem(${pi})">×</button>
+    </div>`;
+  list.appendChild(div.firstElementChild);
+}
+
+function removeMapItem(pi) {
+  const el = document.getElementById(`map-item-${pi}`);
+  if (el) el.remove();
+  reindexMapItems();
+}
+
+function reindexMapItems() {
+  document.querySelectorAll('.map-item').forEach((item, pi) => {
+    item.id = `map-item-${pi}`;
+    const from = item.querySelectorAll('input')[0];
+    const to = item.querySelectorAll('input')[1];
+    const btn = item.querySelector('button');
+    if (from) from.id = `map-from-${pi}`;
+    if (to) to.id = `map-to-${pi}`;
+    if (btn) btn.setAttribute('onclick', `removeMapItem(${pi})`);
+  });
+}
+
+function syncConfigEditor() {
+  const g = id => { const el = document.getElementById(id); return el ? el.value : null; };
+  if (g('cfg-special') === null) return;
+  STATE.config.special_prompt = g('cfg-special') || '';
+  STATE.config.special_prompt_player = g('cfg-special-player') || '';
+  STATE.config.morality_threshold = parseInt(g('cfg-morality') || '50');
+  STATE.config.EGO_threshold = parseInt(g('cfg-ego') || '25');
+  STATE.config.ending_with_high_EGO_and_high_morality = g('cfg-e1') || '';
+  STATE.config.ending_with_low_EGO_and_low_morality = g('cfg-e2') || '';
+  STATE.config.ending_with_high_EGO_and_low_morality = g('cfg-e3') || '';
+  STATE.config.ending_with_low_EGO_and_high_morality = g('cfg-e4') || '';
+
+  const map = [];
+  document.querySelectorAll('.map-item').forEach((item, pi) => {
+    const from = document.getElementById(`map-from-${pi}`)?.value || '';
+    const to = document.getElementById(`map-to-${pi}`)?.value || '';
+    if (from || to) map.push({ from, to });
+  });
+  STATE.config.world_map = map;
+}
+
+// ════════════════════════════════════════════════════
+// Escape helpers
+// ════════════════════════════════════════════════════
+function escHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+function escAttr(s) { return escHtml(s); }
+</script>
+</body>
+</html>

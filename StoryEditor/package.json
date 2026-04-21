@@ -1,0 +1,16 @@
+{
+  "name": "mcp-story-editor",
+  "version": "1.0.0",
+  "description": "MCPGame 故事可视化编辑器",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "engines": {
+    "node": ">=16"
+  }
+}

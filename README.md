@@ -160,3 +160,52 @@ cd MCPGame && npm run build:win
 - 修复了MCP_Client调用MCPGame时**强制绑定3001端口**的问题，现在支持灵活配置。
 
 > *更新日期：2026年1月18日*
+
+---
+
+# 故事编辑器（StoryEditor）（待测试）
+
+`StoryEditor/` 是一个独立的可视化编辑工具，用于修改 `MCP_Server` 中的游戏故事配置，无需手动编辑 TypeScript 文件。
+
+## 功能
+
+- **NPC 编辑器**：新增/编辑/删除 NPC，包括名字、身份、人设预设、示例对话
+- **世界编辑器**：新增/编辑/删除世界及其阶段（GameStage），包含任务、基调、限制、NPC、结果等字段
+- **全局配置编辑器**：修改玩家特殊能力、世界跳转路径（world_map）、结局阈值、四种结局文本
+- **配置验证**：检测所有必填项是否完整，提示缺失字段，确保能正常生成 TypeScript 文件
+- **一键保存**：验证通过后将配置写回 `MCP_Server/src/`，自动备份原文件（`.bak.<timestamp>`）
+- **一键恢复**：从最近一次备份恢复，撤销上次保存操作
+
+## 使用方法
+
+```bash
+# 进入 StoryEditor 目录
+cd StoryEditor
+
+# 启动编辑器后端（端口 3333）
+node server.js
+
+# 在浏览器中打开
+# http://localhost:3333
+```
+
+无需安装任何额外依赖，仅使用 Node.js 内置模块。
+
+## 文件结构
+
+```
+StoryEditor/
+├── server.js     # 后端服务器（解析/生成 TypeScript、读写文件）
+├── index.html    # 前端编辑器页面（单文件，无框架依赖）
+└── package.json  # 项目描述
+```
+
+## 配置文件对应关系
+
+| 编辑器页签 | 对应文件 |
+|-----------|---------|
+| NPC 配置 | `MCP_Server/src/default_NPC_config.ts` |
+| 世界配置 | `MCP_Server/src/default_world_configs.ts` |
+| 全局配置 | `MCP_Server/src/defaultconfig.ts`（部分字段） |
+
+> **注意**：`defaultconfig.ts` 中的 MCP 工具提示词（如 `battle`、`changeStatus` 等）不在编辑器管理范围内，需直接修改源文件。
