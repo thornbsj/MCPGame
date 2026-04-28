@@ -1,0 +1,21 @@
+{
+  "name": "mcpgame-cli",
+  "version": "1.0.0",
+  "description": "MCPGame CLI Mode - 命令行开发验证模式",
+  "main": "src/index.ts",
+  "scripts": {
+    "dev": "ts-node src/index.ts",
+    "build": "tsc"
+  },
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@openai/agents": "^0.1.9",
+    "openai": "^5.10.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "ts-node": "^10.9.0",
+    "typescript": "^5.0.0"
+  }
+}

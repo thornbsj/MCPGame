@@ -12,3 +12,8 @@ MCPGame/dist
 MCPGame/node_modules
 MCPGame/resources
 MCPGame/History_*.json
+CLI_MODE/node_modules
+CLI_MODE/dist
+CLI_MODE/app-settings.json
+logs/*.*
+TODO.txt
